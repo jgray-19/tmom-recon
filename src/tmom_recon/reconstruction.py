@@ -5,12 +5,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from tmom_recon.acd.global_markers import (
-    cross_mode_bases,
-    fit_global_marker_lines,
-    forced_mode_responses,
-    normal_mode_responses,
-)
+import numpy as np
+
 from tmom_recon.acd.integration import (
     ACDipoleConfig,
     ResolvedACDipoleConfig,
@@ -43,7 +39,6 @@ if TYPE_CHECKING:  # pragma: no cover - typing helpers only
     import pandas as pd
     import tfs
 
-    from tmom_recon.acd.global_markers import GlobalMarkerLines
     from tmom_recon.acd.madng_driver import ACDipoleMadDriver
     from tmom_recon.acd.reconstruction import PreparedACDInputs
 
@@ -139,91 +134,6 @@ def calculate_acd_pz(
     return _calculate_acd(data, resolved_acd, reference, resolved_optics)
 
 
-def _calculate_acd_global_pz(
-    data: pd.DataFrame,
-    model_details: ModelDetails,
-    config: ACDipoleConfig,
-    *,
-    closed_orbit_at_zero: pd.DataFrame,
-    orbit_mode: str,
-    optics: OpticsInput = OpticsInput(),
-    model_errors: ModelOpticsErrors | None = None,
-    fit_cross_modes: bool = False,
-) -> tfs.TfsDataFrame:
-    """AC-dipole reconstruction with marker states from the global driven optics.
-
-    Same inputs and output layout as :func:`calculate_acd_pz`. The driven lines of
-    the ``marker_before`` / ``marker_after`` rows are the exact coupled forced
-    response to the two AC dipoles, one amplitude each, fitted over x and y at
-    all BPMs (:func:`tmom_recon.acd.global_markers.fit_global_marker_lines`).
-    Their static part is one DC shared by both ends: the kick has zero mean, so
-    the inverse-variance average of the turn-mean primary-BPM states tracked to
-    the marker. The tracked kick fit does not run. The per-mode fits are in
-    ``attrs["acd_global_markers"]`` and the DC step the model leaves across the
-    AC dipole in ``attrs["acd_global_dc_step"]``.
-
-    The kick is then the fitted drive amplitude itself instead of
-    a difference of tracked momenta, which is far less sensitive to local model
-    errors between the two neighbouring BPMs.
-
-    ``fit_cross_modes`` also fits each drive's other-mode content at the markers
-    from the BPM data (:func:`tmom_recon.acd.global_markers.cross_mode_bases`)
-    instead of taking it from the model's coupling alone, so a model with too
-    little coupling does not hand the fit markers with too little.
-    """
-    validate_input(data)
-    resolved_acd = resolve_ac_dipole_config(model_details, config)
-    reference = build_orbit_reference(
-        closed_orbit_at_zero,
-        orbit_mode,
-        resolved_acd.closed_orbit_tws,
-        _reference_names(data, resolved_acd.closed_orbit_tws),
-    )
-    resolved_optics = _resolve(
-        resolved_acd.optics_tws,
-        resolved_acd.closed_orbit_tws,
-        data,
-        optics,
-        model_errors,
-        dpp=_dpp(model_details.accelerator, model_details.pt),
-    )
-    global_lines = _global_marker_lines(
-        _acd_data(data),
-        resolved_acd.model,
-        config.driven_tunes,
-        fit_cross_modes=fit_cross_modes,
-    )
-    return _calculate_acd(data, resolved_acd, reference, resolved_optics, global_lines)
-
-
-def _global_marker_lines(
-    acd_data: pd.DataFrame,
-    model: ACDipoleMadDriver,
-    driven_tunes: tuple[float, float],
-    *,
-    fit_cross_modes: bool,
-) -> GlobalMarkerLines:
-    """Global forced-response drive lines and free lines at the two marker ends."""
-    # The undriven transport model: the forced response is exact with coupling,
-    # the driven (lens) optics are not.
-    vectors, natural_tunes = normal_mode_responses(model, model.pt)
-    before = model.accelerator.acd_marker_name("before")
-    after = model.accelerator.acd_marker_name("after")
-    responses = forced_mode_responses(
-        vectors, natural_tunes, driven_tunes, before=before, after=after
-    )
-    cross_bases = cross_mode_bases(vectors, before=before, after=after) if fit_cross_modes else None
-    return fit_global_marker_lines(
-        acd_data,
-        responses,
-        vectors,
-        markers=(before, after),
-        driven_tunes=driven_tunes,
-        natural_tunes=natural_tunes,
-        cross_bases=cross_bases,
-    )
-
-
 def _names(data: pd.DataFrame) -> list[str]:
     return [str(name) for name in data["name"].unique()]
 
@@ -267,7 +177,7 @@ def _acd_data(data: pd.DataFrame) -> pd.DataFrame:
     return result
 
 
-def _calculate_acd(data, resolved_acd, reference, resolved_optics, global_lines=None):
+def _calculate_acd(data, resolved_acd, reference, resolved_optics):
     config = resolved_acd.config
     return _calculate_ac_dipole_momentum(
         _acd_data(data),
@@ -279,15 +189,21 @@ def _calculate_acd(data, resolved_acd, reference, resolved_optics, global_lines=
         bpm_upstream=config.bpm_upstream,
         bpm_downstream=config.bpm_downstream,
         reject_inconsistent_state=config.reject_inconsistent_state,
+        n_bpm=config.n_bpm,
         reference=reference,
         resolved_optics=resolved_optics,
-        global_lines=global_lines,
     )
 
 
-def remove_bpm_gains(data: pd.DataFrame, gains: Mapping[tuple[str, str], float]) -> pd.DataFrame:
-    """Divide each BPM's ``x``/``y`` readings by ``1 + g`` and the variances (if any) by ``(1 + g)**2``.
+def remove_bpm_readout(
+    data: pd.DataFrame,
+    gains: Mapping[tuple[str, str], float],
+    rolls: Mapping[str, float] | None = None,
+) -> pd.DataFrame:
+    """Invert the BPM readout ``(x, y)_read = diag(1 + g) R(theta) (x, y)``, ``R = [[c, s], [-s, c]]``.
 
+    Divides each BPM's ``x``/``y`` by ``1 + g``, then rotates by ``-theta`` (``rolls``: BPM -> rad).
+    Variances follow (``var_x`` / ``var_y`` rotate as ``c**2 v_a + s**2 v_b``; their covariance is dropped).
     BPM names come from the ``name`` column, else the index (a closed-orbit table).
     """
     out = data.copy(deep=True)
@@ -297,6 +213,14 @@ def remove_bpm_gains(data: pd.DataFrame, gains: Mapping[tuple[str, str], float])
         out[plane] = out[plane].to_numpy(float) / factor
         if f"var_{plane}" in out:
             out[f"var_{plane}"] = out[f"var_{plane}"].to_numpy(float) / factor**2
+    if rolls:
+        theta = names.map(lambda n: rolls.get(n, 0.0)).to_numpy(float)
+        c, s = np.cos(theta), np.sin(theta)
+        x, y = out["x"].to_numpy(float), out["y"].to_numpy(float)
+        out["x"], out["y"] = c * x - s * y, s * x + c * y
+        if "var_x" in out and "var_y" in out:
+            vx, vy = out["var_x"].to_numpy(float), out["var_y"].to_numpy(float)
+            out["var_x"], out["var_y"] = c**2 * vx + s**2 * vy, s**2 * vx + c**2 * vy
     return out
 
 
@@ -323,14 +247,9 @@ class ACDipolePzGenerator:
         measured: LoadedMeasurement | None,
         optics: OpticsInput,
         model_errors: ModelOpticsErrors | None,
-        global_markers: bool = False,
-        fit_cross_modes: bool = False,
-        acd_data: pd.DataFrame | None = None,
         data: pd.DataFrame | None = None,
         prepare: Callable[[pd.DataFrame], PreparedACDInputs] | None = None,
     ) -> None:
-        if global_markers and acd_data is None:
-            raise ValueError("global_markers needs the ACD data the lines are fitted to")
         self._data = data
         self._prepare = prepare
         self._gains_signature: tuple | None = None
@@ -344,9 +263,6 @@ class ACDipolePzGenerator:
         self._measured = measured
         self._optics = optics
         self._model_errors = model_errors
-        self._global_markers = global_markers
-        self._fit_cross_modes = fit_cross_modes
-        self._acd_data = acd_data
         self.latest: tfs.TfsDataFrame | None = None
 
     @classmethod
@@ -362,31 +278,6 @@ class ACDipolePzGenerator:
         model_errors: ModelOpticsErrors | None = None,
     ) -> ACDipolePzGenerator:
         """Freeze the data side of the pipeline and return a generator."""
-        return cls._build(
-            data=data,
-            model_details=model_details,
-            config=config,
-            closed_orbit_at_zero=closed_orbit_at_zero,
-            orbit_mode=orbit_mode,
-            optics=optics,
-            model_errors=model_errors,
-        )
-
-    @classmethod
-    def _build(
-        cls,
-        *,
-        data: pd.DataFrame,
-        model_details: ModelDetails,
-        config: ACDipoleConfig,
-        closed_orbit_at_zero: pd.DataFrame,
-        orbit_mode: str,
-        optics: OpticsInput = OpticsInput(),
-        model_errors: ModelOpticsErrors | None = None,
-        global_markers: bool = False,
-        fit_cross_modes: bool = False,
-    ) -> ACDipolePzGenerator:
-        """:meth:`build`; ``global_markers`` returns the global-marker states from ``update``."""
         validate_input(data)
         resolved_acd = resolve_ac_dipole_config(model_details, config)
         acd = resolved_acd.config
@@ -412,6 +303,7 @@ class ACDipolePzGenerator:
                 bpm_upstream=acd.bpm_upstream,
                 bpm_downstream=acd.bpm_downstream,
                 reject_inconsistent_state=acd.reject_inconsistent_state,
+                n_bpm=acd.n_bpm,
             )
 
         prepared = prepare(data)
@@ -423,9 +315,6 @@ class ACDipolePzGenerator:
             measured=measured,
             optics=optics,
             model_errors=model_errors,
-            global_markers=global_markers,
-            fit_cross_modes=fit_cross_modes,
-            acd_data=_acd_data(data) if global_markers else None,
             data=data.copy(deep=True),
             prepare=prepare,
         )
@@ -435,17 +324,28 @@ class ACDipolePzGenerator:
         """The MAD-NG driver used for state transport (mutate magnets here)."""
         return self._resolved_acd.model
 
-    def _apply_gains(self, bpm_gains: Mapping[tuple[str, str], float] | None) -> None:
-        signature = tuple(sorted(bpm_gains.items())) if bpm_gains else None
+    def _apply_gains(
+        self,
+        bpm_gains: Mapping[tuple[str, str], float] | None,
+        bpm_rolls: Mapping[str, float] | None,
+    ) -> None:
+        signature = (
+            (
+                tuple(sorted(bpm_gains.items())) if bpm_gains else None,
+                tuple(sorted(bpm_rolls.items())) if bpm_rolls else None,
+            )
+            if bpm_gains or bpm_rolls
+            else None
+        )
         if signature == self._gains_signature:
             return
         if self._data is None or self._prepare is None:
             raise ValueError("BPM gains need a generator made by ACDipolePzGenerator.build")
-        corrected = remove_bpm_gains(self._data, bpm_gains or {})
-        self._closed_orbit_at_zero = remove_bpm_gains(self._closed_orbit_read, bpm_gains or {})
+        corrected = remove_bpm_readout(self._data, bpm_gains or {}, bpm_rolls)
+        self._closed_orbit_at_zero = remove_bpm_readout(
+            self._closed_orbit_read, bpm_gains or {}, bpm_rolls
+        )
         self._prepared = self._prepare(corrected)
-        if self._global_markers:
-            self._acd_data = _acd_data(corrected)
         self._gains_signature = signature
 
     def update(
@@ -455,6 +355,7 @@ class ACDipolePzGenerator:
         pt: float | None = None,
         knobs: Mapping[str, float] | None = None,
         bpm_gains: Mapping[tuple[str, str], float] | None = None,
+        bpm_rolls: Mapping[str, float] | None = None,
     ) -> tfs.TfsDataFrame:
         """Recompute the ACD reconstruction from the generated model inputs.
 
@@ -465,6 +366,9 @@ class ACDipolePzGenerator:
                 ``closed_orbit_at_zero`` (read by the same BPMs), and the cleaning
                 is redone from them, so it costs a re-preparation rather than a refit
                 of the model. ``None`` or empty keeps the data as built.
+            bpm_rolls: BPM rolls ``{BPM: theta}`` in rad, a BPM reading
+                ``(1 + g) R(theta) (x, y)`` with ``R = [[cos, sin], [-sin, cos]]``; they are
+                removed after the gains, from the data and the closed orbit alike.
             knobs: Knob variables (e.g. tune-correction knobs) to set on both
                 models before reconstructing. A caller that holds the natural
                 tunes to a measurement passes the knobs it rematched with
@@ -511,7 +415,7 @@ class ACDipolePzGenerator:
                 chrom=True,
                 pt=self.model.pt,
             )
-        self._apply_gains(bpm_gains)
+        self._apply_gains(bpm_gains, bpm_rolls)
         resolved_optics = _resolve(
             self._optics_tws,
             self._closed_orbit_tws,
@@ -527,22 +431,11 @@ class ACDipolePzGenerator:
             self._closed_orbit_tws,
             _reference_names(self._prepared.data, self._closed_orbit_tws),
         )
-        global_lines = (
-            _global_marker_lines(
-                self._acd_data,
-                self.model,
-                self._resolved_acd.config.driven_tunes,
-                fit_cross_modes=self._fit_cross_modes,
-            )
-            if self._global_markers
-            else None
-        )
         self.latest = reconstruct_from_prepared(
             self._prepared,
             self._optics_tws,
             reference=reference,
             resolved_optics=resolved_optics,
-            global_lines=global_lines,
         )
         return self.latest
 

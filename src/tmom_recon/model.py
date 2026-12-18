@@ -42,12 +42,14 @@ class ModelDetails:
         machine_state: Optional state the machine was measured in (tune knobs,
             corrector settings), as name/value pairs, a knobs file, or a TFS
             corrector table.
+        dipole_fshift: Keep MAD-NG's dipole fringe orbit shift; ``False`` matches xsuite.
     """
 
     accelerator: Accelerator
     pt: float = 0.0
     magnet_strengths: Mapping[str, float] | None = None
     machine_state: Mapping[str, float] | Path | None = None
+    dipole_fshift: bool = True
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,7 @@ def resolve_model_details(
         magnet_strengths=details.magnet_strengths,
         install_ac_dipole_markers=install_ac_dipole_markers,
         machine_state=details.machine_state,
+        dipole_fshift=details.dipole_fshift,
     )
     zero_tws = model.run_twiss(observe=1, coupling=True, chrom=True, deltap=0.0)
     tws = (

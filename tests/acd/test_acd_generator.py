@@ -23,7 +23,6 @@ from tmom_recon import (
     ModelDetails,
     calculate_acd_pz,
 )
-from tmom_recon.reconstruction import _calculate_acd_global_pz
 
 from .acd_test_helpers import AC_DIPOLE_ELEMENT, _ac_dipole_segment_around_element, _get_driver
 
@@ -62,7 +61,7 @@ def _setup(data_dir, acd_tracking_setup) -> tuple[pd.DataFrame, ACDipoleMadDrive
 def test_generator_update_matches_acd_only(data_dir, acd_tracking_setup) -> None:
     """The ACD generator is identical to the one-shot ACD workflow."""
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
+    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
     config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
 
     generator = ACDipolePzGenerator.build(
@@ -93,7 +92,7 @@ def test_generator_update_matches_acd_only(data_dir, acd_tracking_setup) -> None
 def test_generator_repeated_update_is_deterministic(data_dir, acd_tracking_setup) -> None:
     """The frozen data means re-running with the same twiss is bit-for-bit stable."""
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
+    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
     config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
 
     generator = ACDipolePzGenerator.build(
@@ -121,7 +120,7 @@ def test_generator_pt_update_refreshes_acd_models(data_dir, acd_tracking_setup) 
     generator and one-shot paths reconstruct the same physical momentum.
     """
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
+    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
     config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
     updated_pt = 1.0e-3
 
@@ -140,6 +139,7 @@ def test_generator_pt_update_refreshes_acd_models(data_dir, acd_tracking_setup) 
         ModelDetails(
             accelerator=driver.accelerator,
             pt=updated_pt,
+            dipole_fshift=False,
         ),
         config,
         closed_orbit_at_zero=measured_zero_reference_for_simulation(tracking_df),
@@ -151,40 +151,11 @@ def test_generator_pt_update_refreshes_acd_models(data_dir, acd_tracking_setup) 
 
 
 @pytest.mark.slow
-def test_global_generator_update_matches_one_shot(data_dir, acd_tracking_setup) -> None:
-    """With ``global_markers`` the generator gives the one-shot global markers."""
-    tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
-    config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
-    reference = measured_zero_reference_for_simulation(tracking_df)
-
-    generator = ACDipolePzGenerator._build(
-        data=tracking_df,
-        closed_orbit_at_zero=reference,
-        orbit_mode="dynamic",
-        model_details=model_details,
-        config=config,
-        global_markers=True,
-    )
-    from_generator = generator.update()
-    one_shot = _calculate_acd_global_pz(
-        tracking_df,
-        model_details,
-        config,
-        closed_orbit_at_zero=reference,
-        orbit_mode="dynamic",
-    )
-
-    pd.testing.assert_frame_equal(from_generator, one_shot)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("global_markers", [False, True], ids=["tracked", "global"])
-def test_generator_removes_bpm_gains(data_dir, acd_tracking_setup, global_markers) -> None:
+def test_generator_removes_bpm_gains(data_dir, acd_tracking_setup) -> None:
     """Data and blank closed orbit read with gains, rebuilt with them, give the gain-free
     reconstruction; no gains restores it."""
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
+    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
     config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
     names = sorted(tracking_df["name"].astype(str).str.upper().unique())
     gains = {
@@ -209,13 +180,12 @@ def test_generator_removes_bpm_gains(data_dir, acd_tracking_setup, global_marker
         scaled_orbit[plane] *= 1.0 + np.array([gains[plane, str(n).upper()] for n in orbit.index])
 
     def build(frame, blank):
-        return ACDipolePzGenerator._build(
+        return ACDipolePzGenerator.build(
             data=frame,
             closed_orbit_at_zero=blank,
             orbit_mode="dynamic",
             model_details=model_details,
             config=config,
-            global_markers=global_markers,
         )
 
     reference = build(with_orbit, orbit).update()

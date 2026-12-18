@@ -279,6 +279,7 @@ def assert_all_bpm_with_matched_magnetic_errors(
             accelerator=setup.machine.accelerator,
             pt=setup.measurement.pt,
             magnet_strengths=dict(external.strengths),
+            dipole_fshift=False,
         )
         barrier_s = acd_barrier_s(setup.machine.madng_model, ACD_ELEMENT)
     else:

@@ -31,18 +31,26 @@ test = [
 ]
 dev = [
     "pre-commit>=4,<5",
-    "ruff>=0.13,<0.14",
+    "ruff>=0.17,<0.18",
 ]
 docs = [
     "sphinx>=8",
-    "sphinx-rtd-theme>=3",
+    "furo>=2024",
+    "sphinx-copybutton>=0.5",
+    "sphinx-design>=0.6",
     "myst-parser>=4",
 ]
 
 
+[tool.uv.sources]
+xtrack-tools = { git = "https://github.com/jgray-19/xtrack_tools", rev = "0e6779d35546db12182a99d25c1cba60d395c90e" }
+
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["tmom_recon*"]
+
+[tool.setuptools.package-data]
+"tmom_recon.measurements" = ["noise_files/*.txt"]
 
 [tool.coverage.run]
 source = ["src/tmom_recon"]
@@ -50,7 +58,7 @@ source = ["src/tmom_recon"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-norecursedirs = ["tests/data", "tests/experimental", "tests/kalman"]
+norecursedirs = ["tests/data", "tests/experimental"]
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
     "unit: marks tests that do not require a real accelerator model",
@@ -75,7 +83,7 @@ addopts = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-extend-exclude = ["tests/data", "tests/kalman", "build", "scratch_tmp"]
+extend-exclude = ["tests/data", "build", "scratch_tmp"]
 
 [tool.ruff.lint]
 extend-select = ["I", "B", "UP", "RUF", "TC"]

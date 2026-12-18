@@ -1,36 +1,61 @@
-tmom-recon documentation
-========================
+tmom-recon
+==========
 
-Momentum reconstruction utilities for turn-by-turn BPM data.
+Momentum reconstruction from turn-by-turn BPM data.
 
-``tmom_recon`` bundles several related workflows around BPM-based beam
-reconstruction:
+.. grid:: 1 1 2 2
+   :gutter: 2
 
-- two-BPM transverse and dispersive reconstruction
-- AC-dipole reconstruction and BPM override helpers
-- kicker-based single-turn reconstruction
-- lattice and measurement utilities
+   .. grid-item-card:: All-BPM reconstruction
+      :link: usage
+      :link-type: doc
 
-The documentation is split into:
+      ``calculate_pz`` and ``PzGenerator``: transverse and dispersive
+      momenta from every BPM pair.
 
-- :doc:`installation` for environment setup and optional dependencies
-- :doc:`usage` for the main reconstruction entry points and expected inputs
-- :doc:`closed_orbit_handling` for the orbit-frame and momentum convention
-- :doc:`testing` for local validation and CI-oriented commands
-- :doc:`test_inventory` for the diagnostic test ladder and legacy-test roles
-- :doc:`api/index` for the generated module reference
+   .. grid-item-card:: AC-dipole reconstruction
+      :link: api/acd
+      :link-type: doc
 
-Most users only need the top-level functions re-exported from
-``tmom_recon``. The lower-level modules are documented as well, but many of
-them are implementation-oriented building blocks rather than stable public API.
+      ``calculate_acd_pz`` and ``ACDipolePzGenerator``: driven kick and
+      adjacent BPM states around an AC dipole.
+
+   .. grid-item-card:: Kicker reconstruction
+      :link: api/kicker
+      :link-type: doc
+
+      ``calculate_kicker_pz`` and ``KickerPzGenerator``: single-turn kick
+      from the undisturbed pre-kick window.
+
+   .. grid-item-card:: Closed-orbit handling
+      :link: closed_orbit_handling
+      :link-type: doc
+
+      ``closed_orbit_at_zero`` and ``orbit_mode`` shared by every entry point.
 
 .. toctree::
-   :maxdepth: 2
-   :caption: Contents
+   :hidden:
+   :caption: Getting started
 
    installation
    usage
+
+.. toctree::
+   :hidden:
+   :caption: User guide
+
    closed_orbit_handling
+   measurement_pipeline
+
+.. toctree::
+   :hidden:
+   :caption: Reference
+
+   api/index
+
+.. toctree::
+   :hidden:
+   :caption: Development
+
    testing
    test_inventory
-   api/index

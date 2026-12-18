@@ -41,14 +41,14 @@ downstream-derived marker positions is useful and physically well motivated.
 The implementation lives primarily in:
 
 - `src/tmom_recon/acd/reconstruction.py`
+- `src/tmom_recon/acd/n_bpm.py`
 - `src/tmom_recon/acd/cleaning.py`
 - `src/tmom_recon/acd/madng_driver.py`
 
 The full flow is:
 
 1. Select BPMs on both sides of the AC dipole.
-2. Build raw local BPM state estimates `(x, px, y, py)` using the two-BPM
-   formulas.
+2. Fit raw BPM state estimates `(x, px, y, py)` from N BPMs per side.
 3. Track those BPM states to the AC-dipole marker with MAD-NG.
 4. Combine the tracked marker `x` and `y` values into one common same-turn
    ACD position.
@@ -82,19 +82,31 @@ For each selected BPM, the code reconstructs a local state estimate:
 - `y`
 - `py`
 
-This is done in `src/tmom_recon/acd/reconstruction.py` via:
+This is done in `src/tmom_recon/acd/n_bpm.py` (`fit_side_state`), set by
+`ACDipoleConfig.n_bpm = NBpmEstimate(n_bpms, maps)`:
 
-- `_prepare_prev_reconstruction(...)` for upstream BPMs
-- `_prepare_next_reconstruction(...)` for downstream BPMs
+- per turn, a weighted least-squares fit of the 4D state at the selected BPM to
+  its own `x`/`y` and, per plane, the `n_bpms - 1` BPMs on the same side of the
+  AC dipole whose phase advance from it is closest to a quarter turn; BPMs
+  within `DEGENERACY_BAND` of a multiple of half a turn are not used
+- `n_bpms = 2` (the default) is the BPM and its pi/2 neighbour, the same pair
+  and, uncoupled, the same state as the two-BPM formulas
+- `maps="optics"` (default): linear maps from the BPM optics (phase, beta,
+  alpha) and `f1001`/`f1010` as coupled normalising matrices; the model's
+  coupling comes from its MAD-NG coupled twiss (`model_coupling`), and measured
+  `f1001`/`f1010` replace it where omc3 wrote them
+- `maps="model"`: MAD-NG linear maps, relinearised about the mean fitted state
+- the fit's gain matrix carries the reading noise into the kick uncertainty
+  (`kick_uncertainty.py`)
 
-These functions use the standard two-BPM momentum formulas. At this stage the
-estimates are still local BPM-side quantities and still noisy.
+At this stage the estimates are still local BPM-side quantities and still noisy.
 
 Important detail:
 
 - the raw BPM estimates are reconstructed after closed-orbit subtraction
-- if the model carries a nonzero `deltap`, that estimate is propagated into the
-  local reconstruction formulas
+- with optics maps, the dispersive orbit `pt * D + pt^2 * DD` at the model
+  `pt` is removed from every reading before the fit and added back to the state;
+  model maps are taken about the off-momentum orbit itself
 
 ## Step 3: Track BPM States to the AC Dipole
 
@@ -451,16 +463,6 @@ Potential future improvements could include:
 - using a joint state-space model for marker `x`, `px`, `y`, `py`
 - validating whether additional BPMs on each side improve the marker position
   average in difficult optics conditions
-
-## Alternative: Global Driven-Optics Marker States
-
-`calculate_acd_global_pz` runs this whole pipeline, then replaces the driven
-lines of the cleaned marker states (Step 7) by the exact coupled forced
-response to the two AC dipoles, one kick amplitude each, fitted over x and y at
-all BPMs (`tmom_recon.acd.global_markers`). It avoids limitation 1 for the
-kick, which is fitted directly rather than taken as a difference of two
-tracked momenta, and it carries the cross-plane lines. It needs the model on the measured natural tunes. Details, numbers
-and limits: `docs/api/acd.rst`, section "Global Driven-Optics Markers".
 
 ## Summary
 

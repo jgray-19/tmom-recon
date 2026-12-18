@@ -7,15 +7,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
+from pymadng_utils.accelerators import PSB
 from pymadng_utils.mad import KnobMadInterface
 from pymadng_utils.mad.knob_mad_interface import resolve_knobs
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Generator, Mapping, Sequence
 
     from pymadng_utils.accelerators import Accelerator
 
 N_COORD = 6
+# Central-difference step of position_maps, in x/y [m] and px/py [rad].
+POSITION_MAP_STEP = 1e-6
 
 
 class ACDipoleTrackingError(RuntimeError):
@@ -83,6 +86,8 @@ class ACDipoleMadDriver(KnobMadInterface):
             a ``name<TAB>value`` knobs file, or a TFS corrector table. A name is a
             MAD-X variable (a tune knob, a corrector's knob) or an element attribute
             written ``<element>.<attribute>``.
+        dipole_fshift: Keep MAD-NG's dipole fringe orbit shift (``fshift``). Set
+            ``False`` to compare with xsuite, which has none.
         debug: If ``True``, enables MAD-NG debug output.
         mad_logfile: If given, redirect MAD-NG stdout and stderr to this path.
         discard_mad_output: If ``True`` and *mad_logfile* is ``None``, suppress
@@ -98,6 +103,7 @@ class ACDipoleMadDriver(KnobMadInterface):
         magnet_strengths: Mapping[str, float] | None = None,
         install_ac_dipole_markers: bool = True,
         machine_state: Mapping[str, float] | str | Path | None = None,
+        dipole_fshift: bool = True,
         debug: bool = False,
         mad_logfile: Path | None = None,
         discard_mad_output: bool = False,
@@ -109,6 +115,10 @@ class ACDipoleMadDriver(KnobMadInterface):
             redirect_stderr=redirect_stderr,
             debug=debug,
         )
+        if isinstance(accelerator, PSB):
+            self.enable_quadrupole_fringe()
+        if not dipole_fshift:
+            self.disable_dipole_fshift()
         self._mad_logfile = str(mad_logfile) if mad_logfile is not None else None
         self.pt = float(pt)
         if machine_state is not None:
@@ -255,6 +265,86 @@ py:send(endpoints, true)
                 f" got {tracked_states.shape}"
             )
         return tracked_states
+
+    def position_maps(
+        self,
+        source: str,
+        targets: Sequence[str],
+        state: np.ndarray,
+        *,
+        direction: int,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """``(x, y)`` of *state* tracked from *source* to each target, and their Jacobian.
+
+        Each target is the first observed occurrence of that element within one
+        turn in *direction*: tracking runs to the ring end, then once more round
+        the ring, so targets beyond the ring start carry turn offset *direction*.
+        The Jacobian with respect to ``(x, px, y, py)`` at *source* is a central
+        difference.
+
+        Returns:
+            ``(positions (n, 2), jacobian (n, 2, 4), turn_offset (n,))``.
+        """
+        if direction not in (-1, 1):
+            raise ValueError(f"direction must be +/- 1, got {direction}")
+        probes = np.repeat(np.asarray(state, dtype=float)[None, :4], 9, axis=0)
+        for k in range(4):
+            probes[1 + 2 * k, k] += POSITION_MAP_STEP
+            probes[2 + 2 * k, k] -= POSITION_MAP_STEP
+        self.mad.send(
+            """
+local src, states, pt0, dir = py:recv(), py:recv(), py:recv(), py:recv()
+local X0 = {}
+for i = 1, states.nrow do
+    X0[i] = { x=states:get(i, 1), px=states:get(i, 2), y=states:get(i, 3),
+              py=states:get(i, 4), t=0, pt=pt0 }
+end
+local ranges = dir > 0 and { src .. "/#e", "#s/#e" } or { src .. "/#s", "#e/#s" }
+local rows, names, ok = {}, {}, true
+for seg = 1, 2 do
+    local tbl, flw = track { sequence=loaded_sequence, range=ranges[seg], X0=X0,
+                             nturn=1, dir=dir, observe=1, save=true }
+    ok = ok and flw.tpar == flw.npar
+    local id, ename, x, y = tbl.id, tbl.ename, tbl.x, tbl.y
+    for i = 1, #tbl do
+        rows[#rows + 1] = { seg, id[i], x[i], y[i] }
+        names[#names + 1] = ename[i]
+    end
+    X0 = {}
+    for i = 1, flw.npar do
+        local p = flw[i]
+        X0[p.id] = { x=p.x, px=p.px, y=p.y, py=p.py, t=p.t, pt=p.pt }
+    end
+end
+local out = MAD.matrix(#rows, 4)
+for i = 1, #rows do for c = 1, 4 do out:set(i, c, rows[i][c]) end end
+py:send(ok)
+py:send(out)
+py:send(names, true)
+"""
+        ).send(source).send(np.ascontiguousarray(probes)).send(float(self.pt)).send(direction)
+        range_name = f"{source}/<one turn>"
+        with self._tracking_errors(source, ",".join(targets), direction, range_name):
+            all_tracked = self.mad.recv()
+            rows = np.asarray(self.mad.recv(), dtype=float)
+            names = np.array([str(name).upper() for name in self.mad.recv()])
+            _assert_all_tracked(all_tracked)
+
+        positions = np.empty((len(targets), 2))
+        jacobian = np.empty((len(targets), 2, 4))
+        offsets = np.empty(len(targets), dtype=int)
+        for i, target in enumerate(targets):
+            hits = rows[names == target.upper()]
+            if hits.size == 0:
+                raise ValueError(f"{target} is not observed in the tracked turn from {source}")
+            first = hits[hits[:, 0] == hits[:, 0].min()]
+            by_id = first[np.argsort(first[:, 1])][:, 2:]
+            if len(by_id) != len(probes):
+                raise ValueError(f"{target}: expected {len(probes)} probe rows, got {len(by_id)}")
+            positions[i] = by_id[0]
+            jacobian[i] = (by_id[1::2] - by_id[2::2]).T / (2 * POSITION_MAP_STEP)
+            offsets[i] = 0 if first[0, 0] == 1 else direction
+        return positions, jacobian, offsets
 
     # Method unused, but left here for future reference in case we want to compute Jacobians via MAD-NG DA.
     #     def compute_jacobian(

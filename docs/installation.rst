@@ -1,15 +1,13 @@
 Installation
 ============
 
-This page covers the Python package itself. Some reconstruction modes, notably
-the AC-dipole and MAD-NG-backed integration paths, also depend on external
-tooling that is intentionally not installed by the base package extra.
+This page covers the Python package and its extras.
 
 Requirements
 ------------
 
 - Python 3.11 or newer
-- ``numpy``, ``pandas``, ``scipy``, ``tfs-pandas``, ``omc3``
+- ``numpy``, ``pandas``, ``scipy``, ``tfs-pandas``, ``omc3``, ``pymadng-utils``
 
 Base install
 ------------
@@ -18,7 +16,7 @@ Use this when you only need the library and its default runtime dependencies.
 
 .. code-block:: bash
 
-   python -m pip install -e .
+   uv sync
 
 Test dependencies
 -----------------
@@ -27,7 +25,7 @@ This installs pytest and coverage-related tooling used by the local test suite.
 
 .. code-block:: bash
 
-   python -m pip install -e '.[test]'
+   uv sync --extra test
 
 Development dependencies
 ------------------------
@@ -37,7 +35,7 @@ It installs the development and test extras, but not the docs toolchain.
 
 .. code-block:: bash
 
-   python -m pip install -e '.[dev,test]'
+   uv sync --extra dev --extra test
 
 Documentation dependencies
 --------------------------
@@ -46,20 +44,16 @@ Install this extra when building the Sphinx site locally.
 
 .. code-block:: bash
 
-   python -m pip install -e '.[docs]'
+   uv sync --extra docs
 
-Optional AC-dipole stack
-------------------------
+MAD-NG and tracking tools
+-------------------------
 
-AC-dipole reconstruction and some slow integration tests also require the
-external MAD-NG / tracking toolchain such as ``pymadng_utils`` and
-``xtrack-tools``.
+Model generation and AC-dipole state transport run through ``pymadng-utils``
+(MAD-NG), a base dependency. The ``test`` extra adds ``cpymad`` and
+``xtrack-tools`` for the tracking-based integration tests.
 
-In practice this means:
-
-- the base package can be installed and documented without the full tracking stack
-- some autodoc pages mock those imports during documentation builds
-- slow tests and MAD-NG-backed workflows need those external packages available
+Documentation builds mock ``omc3`` and ``pymadng_utils`` imports.
 
 Local docs build
 ----------------
@@ -68,7 +62,7 @@ Once the docs extra is installed, build the HTML site with:
 
 .. code-block:: bash
 
-   python -m pip install -e '.[docs]'
-   sphinx-build -b html docs docs/_build/html
+   uv sync --extra docs
+   uv run sphinx-build -b html docs docs/_build/html
 
 The generated site is written to ``docs/_build/html``.

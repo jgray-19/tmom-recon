@@ -78,6 +78,7 @@ def coupled_psb(seq_psb3):
     interface = AcceleratorMadInterface(
         PSB(sequence_file=str(seq_psb3), ring=3, kinetic_energy=0.16)
     )
+    interface.enable_quadrupole_fringe()
     try:
         interface.set_madx_variables(**SKEW_KNOBS)
         twiss = interface.run_twiss(observe=0, coupling=True)

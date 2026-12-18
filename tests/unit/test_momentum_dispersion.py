@@ -26,6 +26,7 @@ def psb_twiss(seq_psb3) -> pd.DataFrame:
     """A real PSB ring-3 Twiss at the BPMs, with bends between them."""
     accelerator = PSB(sequence_file=str(seq_psb3), ring=RING, kinetic_energy=KINETIC_ENERGY_GEV)
     interface = AcceleratorMadInterface(accelerator)
+    interface.enable_quadrupole_fringe()
     interface.observe()
     # The derivation needs the coupled (Mais-Ripken) columns.
     tws = interface.run_twiss(coupling=True)
@@ -190,6 +191,7 @@ def _coupled_twiss_and_trajectory(seq_psb3, rms_tilt: float, launch_x: float):
     """Coupled twiss at the BPMs plus a one-pass betatron trajectory from a horizontal launch."""
     accelerator = PSB(sequence_file=str(seq_psb3), ring=RING, kinetic_energy=KINETIC_ENERGY_GEV)
     interface = AcceleratorMadInterface(accelerator)
+    interface.enable_quadrupole_fringe()
     interface.mad.send(_QUAD_NAMES.replace("PY", interface.py_name))
     quads = interface.mad.recv().split(",")
     tilts = rms_tilt * np.random.default_rng(1).standard_normal(len(quads))

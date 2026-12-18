@@ -61,14 +61,11 @@ jobs:
       - name: Ensure pip, setuptools and wheel
         run: uv pip install --upgrade pip setuptools wheel
 
-      # pymadng-utils and xtrack-tools are not on PyPI. Their git URLs live here, not in
-      # [tool.uv.sources]: downstream repos (accelmo) install tmom-recon as a path
-      # dependency, and uv would then see two URLs for pymadng-utils and refuse to resolve.
+      # xtrack-tools is not on PyPI: pinned to the same commit as [tool.uv.sources].
       - name: Install package
         run: >-
           uv pip install '.[test]'
-          'pymadng-utils @ git+https://github.com/jgray-19/pymadng-utils.git'
-          'xtrack-tools @ git+https://github.com/jgray-19/xtrack_tools.git'
+          'xtrack-tools @ git+https://github.com/jgray-19/xtrack_tools.git@0e6779d35546db12182a99d25c1cba60d395c90e'
 
       - name: Run ${{ matrix.shard }} tests
         run: |
