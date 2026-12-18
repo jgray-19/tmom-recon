@@ -3329,7 +3329,7 @@ requires-dist = [
     { name = "sphinx-copybutton", marker = "extra == 'docs'", specifier = ">=0.5" },
     { name = "sphinx-design", marker = "extra == 'docs'", specifier = ">=0.6" },
     { name = "tfs-pandas" },
-    { name = "xtrack-tools", marker = "extra == 'test'", git = "https://github.com/jgray-19/xtrack_tools?rev=0e6779d35546db12182a99d25c1cba60d395c90e" },
+    { name = "xtrack-tools", marker = "extra == 'test'", git = "https://github.com/jgray-19/xtrack_tools?rev=a9cb5887ec5f92ae65cc479a3b56a8bfc116d468" },
 ]
 provides-extras = ["test", "dev", "docs"]
 
@@ -3562,7 +3562,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/b5/58/9b9dee117b2f06d7d
 [[package]]
 name = "xtrack-tools"
 version = "0.0.1"
-source = { git = "https://github.com/jgray-19/xtrack_tools?rev=0e6779d35546db12182a99d25c1cba60d395c90e#0e6779d35546db12182a99d25c1cba60d395c90e" }
+source = { git = "https://github.com/jgray-19/xtrack_tools?rev=a9cb5887ec5f92ae65cc479a3b56a8bfc116d468#a9cb5887ec5f92ae65cc479a3b56a8bfc116d468" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },

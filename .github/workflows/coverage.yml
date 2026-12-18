@@ -56,16 +56,10 @@ jobs:
           python-version: ${{ env.python-version }}
           enable-cache: true
           activate-environment: true
-          cache-dependency-glob: "pyproject.toml"
+          cache-dependency-glob: "uv.lock"
 
-      - name: Ensure pip, setuptools and wheel
-        run: uv pip install --upgrade pip setuptools wheel
-
-      # xtrack-tools is not on PyPI: pinned to the same commit as [tool.uv.sources].
       - name: Install package
-        run: >-
-          uv pip install '.[test]'
-          'xtrack-tools @ git+https://github.com/jgray-19/xtrack_tools.git@0e6779d35546db12182a99d25c1cba60d395c90e'
+        run: uv sync --frozen --extra test
 
       - name: Run ${{ matrix.shard }} tests
         run: |

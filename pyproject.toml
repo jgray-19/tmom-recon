@@ -43,7 +43,7 @@ docs = [
 
 
 [tool.uv.sources]
-xtrack-tools = { git = "https://github.com/jgray-19/xtrack_tools", rev = "0e6779d35546db12182a99d25c1cba60d395c90e" }
+xtrack-tools = { git = "https://github.com/jgray-19/xtrack_tools", rev = "a9cb5887ec5f92ae65cc479a3b56a8bfc116d468" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
