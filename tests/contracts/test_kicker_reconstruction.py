@@ -110,7 +110,7 @@ def test_psb_kicker_recovers_the_applied_kick(
 
     result = calculate_kicker_pz(
         data,
-        ModelDetails(setup.machine.accelerator, pt=setup.measurement.pt, dipole_fshift=False),
+        ModelDetails(setup.machine.accelerator, pt=setup.measurement.pt),
         KickerConfig(kicker=_KICKER, n_turns_free=_KICK_TURN),
         closed_orbit_at_zero=orbit_zero,
         orbit_mode="dynamic",

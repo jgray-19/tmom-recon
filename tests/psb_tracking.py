@@ -307,12 +307,13 @@ def build_psb_tracking_setup(
         monitored_line, ramp_turns=ramp_turns, flattop_turns=flattop_turns
     )
 
-    accelerator = PSB(sequence_file=seq, ring=RING, kinetic_energy=KINETIC_ENERGY_GEV)
+    accelerator = PSB(
+        sequence_file=seq, ring=RING, kinetic_energy=KINETIC_ENERGY_GEV, dipole_fshift=False
+    )
     model = ACDipoleMadDriver(
         accelerator=accelerator,
         pt=accelerator.dp2pt(delta_p),
         observed_elements=ACD_ELEMENT,
-        dipole_fshift=False,  # xsuite truth has no fshift
     )
     applied_to_model = False
     if bend_k0 and apply_bend_errors_to_model:
@@ -364,6 +365,10 @@ def build_psb_tracking_setup(
             delta_p=delta_p,
             pt=measurement_pt,
             bpm_names=tuple(tracked_bpms),
+            closed_orbit=off_momentum_tws.to_pandas()
+            .assign(name=lambda df: df["name"].str.upper())
+            .set_index("name")
+            .loc[tracked_bpms, ["s", "x", "px", "y", "py"]],
         ),
         bend_strengths=bend_k0,
         quad_strengths=quad_k1,

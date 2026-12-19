@@ -26,6 +26,7 @@ def _get_driver(
             beam=1,
             sequence_file=seq,
             kinetic_energy=6800,
+            dipole_fshift=False,
         ),
         pt=pt,
         observed_elements=AC_DIPOLE_ELEMENT,

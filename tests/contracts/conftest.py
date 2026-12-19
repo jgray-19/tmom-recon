@@ -85,8 +85,6 @@ _OFF_MOMENTUM = {"psb": 1e-3, "lhcb1": 4e-4, "b1_120cm_crossing": 4e-4}
 def _psb_measurement_twiss(accelerator, delta_p: float) -> pd.DataFrame:
     """Recreate the independent MAD-NG input used by the passing PSB contract."""
     interface = AcceleratorMadInterface(accelerator)
-    interface.enable_quadrupole_fringe()
-    interface.disable_dipole_fshift()
     interface.observe()
     return interface.run_twiss(deltap=delta_p, coupling=True)
 
@@ -143,9 +141,7 @@ def contract_scenario(
         data = tracking_data.loc[
             setup.measurement.data["name"].isin(setup.measurement.bpm_names)
         ].copy(deep=True)
-        model_details = ModelDetails(
-            accelerator=setup.machine.accelerator, pt=setup.measurement.pt, dipole_fshift=False
-        )
+        model_details = ModelDetails(accelerator=setup.machine.accelerator, pt=setup.measurement.pt)
         psb_zero_twiss = _psb_measurement_twiss(setup.machine.accelerator, 0.0)
         psb_zero = psb_tracking_setup(0.0).measurement
         optics = OpticsInput()
@@ -282,6 +278,7 @@ def psb_fake_measurement_dirs(psb_model_dir, tmp_path_factory):
         acquisitions.append(
             Acquisition(
                 data=data,
+                closed_orbit=setup.measurement.closed_orbit,
                 pt=setup.measurement.pt,
                 model_dir=_psb_momentum_model_dir(
                     psb_model_dir=psb_model_dir,

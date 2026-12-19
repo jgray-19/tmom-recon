@@ -7,9 +7,9 @@ pipeline's momentum handling deliberately.
 Each momentum acquisition is analysed by Harpy against **its own** model,
 natural tunes and known momentum, and then gets **its own optics run**, so the
 phase it produces describes the lattice at that momentum. Dispersion is the one
-quantity that cannot be measured that way -- ``D = dCO/ddelta`` needs the
-momentum spread -- so it comes from a single combined run over every lin file
-and is copied into each per-momentum directory afterwards.
+quantity that cannot be measured that way -- ``D = dCO/dpt`` needs the momentum
+spread -- so it is the slope of the simulated closed orbits against ``pt`` and
+is copied into each per-momentum directory afterwards.
 
 Pooling all momenta into one optics run instead makes omc3 average the phase
 across them (``omc3.optics_measurements.phase`` falls back to every input file
@@ -26,16 +26,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import pandas as pd
+import tfs
 from omc3.hole_in_one import hole_in_one_entrypoint
 from turn_by_turn.structures import TbtData, TransverseData
+
+from tmom_recon.physics.closed_orbit import fit_dispersion
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pandas as pd
 
-#: Measured by the combined run and copied into every per-momentum directory,
-#: mirroring ``psb_md.acd_workflow._copy_combined_dispersion_to_phase_dir``.
+#: Fitted from the closed orbits and copied into every per-momentum directory.
 DISPERSION_MEASUREMENT_FILES = ("dispersion_x.tfs", "dispersion_y.tfs")
 
 
@@ -49,6 +51,8 @@ class Acquisition:
     """
 
     data: pd.DataFrame
+    #: Twiss closed orbit at the BPMs (``x``, ``px``, ``y``, ``py``, ``s``, indexed by name).
+    closed_orbit: pd.DataFrame
     pt: float
     model_dir: Path
     natural_tunes: tuple[float, float]
@@ -114,64 +118,83 @@ def _run_optics(
         )
 
 
+def _harpy(data: pd.DataFrame, source: Path, lin_dir: Path, acquisition: Acquisition) -> Path:
+    tbt = _tbt_data(data, source)
+    hole_in_one_entrypoint(
+        harpy=True,
+        optics=False,
+        files=[tbt],
+        outputdir=lin_dir,
+        tbt_datatype="tbt_data",
+        unit="m",
+        turns=[0, tbt.nturns],
+        clean=False,
+        keep_exact_zeros=True,
+        peak_to_peak=1e-10,
+        max_peak=0.02,
+        tunes=[*acquisition.driven_tunes, 0.0],
+        nattunes=[*acquisition.natural_tunes, 0.0],
+        output_bits=10,
+        turn_bits=14,
+        tolerance=1e-3,
+        tune_clean_limit=1e-3,
+        to_write=["lin"],
+    )
+    return lin_dir / source.name
+
+
+def _write_dispersion(acquisitions: list[Acquisition], output_dir: Path) -> None:
+    """Dispersion as the slope of the twiss closed orbit against ``pt``, per BPM."""
+    long = pd.concat(
+        [
+            acquisition.closed_orbit.reset_index(names="bpm")
+            .melt(id_vars=["bpm", "s"], var_name="coord", value_name="value")
+            .assign(pt=acquisition.pt)
+            for acquisition in acquisitions
+        ]
+    )
+    long["plane"] = long["coord"]
+    slopes = fit_dispersion(long.rename(columns={"value": "slope"}), value_columns=("slope",))
+    positions = acquisitions[0].closed_orbit["s"]
+    for plane, columns in (("x", ("x", "px")), ("y", ("y", "py"))):
+        table = pd.DataFrame(index=positions.index)
+        table["S"] = positions
+        for column, name in zip(columns, (f"D{plane.upper()}", f"DP{plane.upper()}"), strict=True):
+            fitted = slopes[slopes["plane"] == column].set_index("bpm")["slope"]
+            table[name] = fitted.reindex(table.index).to_numpy()
+        tfs.write(
+            output_dir / f"dispersion_{plane}.tfs", tfs.TfsDataFrame(table), save_index="NAME"
+        )
+
+
 def run_fake_measurement(
     acquisitions: list[Acquisition],
     *,
     output_dir: Path,
 ) -> dict[str, dict[float, Path]]:
-    """Harpy and optics per momentum, with dispersion from a combined run.
+    """Harpy and optics per momentum, with dispersion fitted from the closed orbits.
 
     Returns:
         ``{workflow: {pt: measurement_dir}}`` for the driven (``"acd"``) and
         free (``"all"``) workflows. Each directory holds phase measured at that
-        momentum alone and dispersion measured across all of them.
+        momentum alone and dispersion fitted across all of them.
     """
     lin_dir = output_dir / "lin_files"
     lin_dir.mkdir(parents=True)
     lin_bases: list[Path] = []
 
     for index, acquisition in enumerate(acquisitions):
-        source = output_dir / f"fake_dp_{index}.sdds"
-        tbt = _tbt_data(acquisition.data, source)
-        hole_in_one_entrypoint(
-            harpy=True,
-            optics=False,
-            files=[tbt],
-            outputdir=lin_dir,
-            tbt_datatype="tbt_data",
-            unit="m",
-            turns=[0, tbt.nturns],
-            clean=False,
-            keep_exact_zeros=True,
-            peak_to_peak=1e-10,
-            max_peak=0.02,
-            tunes=[*acquisition.driven_tunes, 0.0],
-            nattunes=[*acquisition.natural_tunes, 0.0],
-            output_bits=10,
-            turn_bits=14,
-            tolerance=1e-3,
-            tune_clean_limit=1e-3,
-            to_write=["lin"],
+        lin_bases.append(
+            _harpy(acquisition.data, output_dir / f"fake_dp_{index}.sdds", lin_dir, acquisition)
         )
-        lin_bases.append(lin_dir / source.name)
 
-    momenta = [acquisition.pt for acquisition in acquisitions]
-    # The combined run only has to produce dispersion, so it uses the momentum
-    # closest to zero as its model, the way an on-momentum reference would.
-    reference = min(acquisitions, key=lambda acquisition: abs(acquisition.pt))
+    dispersion_dir = output_dir / "dispersion"
+    dispersion_dir.mkdir()
+    _write_dispersion(acquisitions, dispersion_dir)
 
     results: dict[str, dict[float, Path]] = {}
     for workflow, compensation in (("acd", "none"), ("all", "equation")):
         workflow_dir = output_dir / workflow
-        combined_dir = workflow_dir / "combined"
-        _run_optics(
-            lin_bases=lin_bases,
-            momenta=momenta,
-            model_dir=reference.model_dir,
-            output_dir=combined_dir,
-            compensation=compensation,
-        )
-
         per_momentum: dict[float, Path] = {}
         for index, acquisition in enumerate(acquisitions):
             momentum_dir = workflow_dir / f"pt_{index}"
@@ -187,10 +210,7 @@ def run_fake_measurement(
                 compensation=compensation,
             )
             for filename in DISPERSION_MEASUREMENT_FILES:
-                source = combined_dir / filename
-                if not source.exists():
-                    raise FileNotFoundError(f"Combined HIO dispersion file is missing: {source}")
-                shutil.copy2(source, momentum_dir / filename)
+                shutil.copy2(dispersion_dir / filename, momentum_dir / filename)
             per_momentum[acquisition.pt] = momentum_dir
         results[workflow] = per_momentum
     return results

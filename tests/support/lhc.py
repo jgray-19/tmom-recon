@@ -77,7 +77,7 @@ def get_twiss(sequence_file: Path, deltap: float) -> pd.DataFrame:
 
 def lhc_model_details(sequence_file: Path, *, delta_p: float = 0.0) -> ModelDetails:
     """Build LHC model details at the tracked absolute momentum."""
-    accelerator = LHC(beam=1, sequence_file=sequence_file, kinetic_energy=6800)
+    accelerator = LHC(beam=1, sequence_file=sequence_file, kinetic_energy=6800, dipole_fshift=False)
     return ModelDetails(accelerator, pt=accelerator.dp2pt(delta_p))
 
 
@@ -250,9 +250,10 @@ def setup_xsuite_simulation(
     truth = tracking_df[["name", "turn", "x", "px", "y", "py"]].rename(
         columns={"px": "px_true", "py": "py_true", "x": "x_true", "y": "y_true"}
     )
+    accelerator = LHC(beam=1, sequence_file=sequence_file, kinetic_energy=6800, dipole_fshift=False)
     model_details = ModelDetails(
-        accelerator=LHC(beam=1, sequence_file=sequence_file, kinetic_energy=6800),
-        pt=LHC(beam=1, sequence_file=sequence_file, kinetic_energy=6800).dp2pt(tracked_delta_p),
+        accelerator=accelerator,
+        pt=accelerator.dp2pt(tracked_delta_p),
         magnet_strengths=magnet_strengths or None,
         machine_state=corrector_file,
     )

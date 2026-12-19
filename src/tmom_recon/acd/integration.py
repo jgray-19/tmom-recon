@@ -95,7 +95,6 @@ def resolve_ac_dipole_config(
         magnet_strengths=model_details.magnet_strengths,
         install_ac_dipole_markers=True,
         machine_state=model_details.machine_state,
-        dipole_fshift=model_details.dipole_fshift,
     )
     tracking_model.twiss_elements = tracking_model.run_twiss(observe=0)
     closed_orbit_tws = tracking_model.run_twiss(observe=1, coupling=True, chrom=True, deltap=0.0)

@@ -66,7 +66,7 @@ def reconstruction(data_dir, acd_tracking_setup):
         bpm_upstream=upstream,
         bpm_downstream=downstream,
     )
-    details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
+    details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
     return data, details, config, _run(data, details, config)
 
 

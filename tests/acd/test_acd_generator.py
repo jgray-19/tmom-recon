@@ -61,7 +61,7 @@ def _setup(data_dir, acd_tracking_setup) -> tuple[pd.DataFrame, ACDipoleMadDrive
 def test_generator_update_matches_acd_only(data_dir, acd_tracking_setup) -> None:
     """The ACD generator is identical to the one-shot ACD workflow."""
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
+    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
     config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
 
     generator = ACDipolePzGenerator.build(
@@ -92,7 +92,7 @@ def test_generator_update_matches_acd_only(data_dir, acd_tracking_setup) -> None
 def test_generator_repeated_update_is_deterministic(data_dir, acd_tracking_setup) -> None:
     """The frozen data means re-running with the same twiss is bit-for-bit stable."""
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
+    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
     config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
 
     generator = ACDipolePzGenerator.build(
@@ -120,7 +120,7 @@ def test_generator_pt_update_refreshes_acd_models(data_dir, acd_tracking_setup) 
     generator and one-shot paths reconstruct the same physical momentum.
     """
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
+    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
     config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
     updated_pt = 1.0e-3
 
@@ -136,11 +136,7 @@ def test_generator_pt_update_refreshes_acd_models(data_dir, acd_tracking_setup) 
     from_generator = generator.update(pt=updated_pt)
     one_shot = calculate_acd_pz(
         tracking_df,
-        ModelDetails(
-            accelerator=driver.accelerator,
-            pt=updated_pt,
-            dipole_fshift=False,
-        ),
+        ModelDetails(accelerator=driver.accelerator, pt=updated_pt),
         config,
         closed_orbit_at_zero=measured_zero_reference_for_simulation(tracking_df),
         orbit_mode="dynamic",
@@ -155,7 +151,7 @@ def test_generator_removes_bpm_gains(data_dir, acd_tracking_setup) -> None:
     """Data and blank closed orbit read with gains, rebuilt with them, give the gain-free
     reconstruction; no gains restores it."""
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt, dipole_fshift=False)
+    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
     config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
     names = sorted(tracking_df["name"].astype(str).str.upper().unique())
     gains = {

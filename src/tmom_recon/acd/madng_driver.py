@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-from pymadng_utils.accelerators import PSB
 from pymadng_utils.mad import KnobMadInterface
 from pymadng_utils.mad.knob_mad_interface import resolve_knobs
 
@@ -86,8 +85,6 @@ class ACDipoleMadDriver(KnobMadInterface):
             a ``name<TAB>value`` knobs file, or a TFS corrector table. A name is a
             MAD-X variable (a tune knob, a corrector's knob) or an element attribute
             written ``<element>.<attribute>``.
-        dipole_fshift: Keep MAD-NG's dipole fringe orbit shift (``fshift``). Set
-            ``False`` to compare with xsuite, which has none.
         debug: If ``True``, enables MAD-NG debug output.
         mad_logfile: If given, redirect MAD-NG stdout and stderr to this path.
         discard_mad_output: If ``True`` and *mad_logfile* is ``None``, suppress
@@ -103,7 +100,6 @@ class ACDipoleMadDriver(KnobMadInterface):
         magnet_strengths: Mapping[str, float] | None = None,
         install_ac_dipole_markers: bool = True,
         machine_state: Mapping[str, float] | str | Path | None = None,
-        dipole_fshift: bool = True,
         debug: bool = False,
         mad_logfile: Path | None = None,
         discard_mad_output: bool = False,
@@ -115,10 +111,6 @@ class ACDipoleMadDriver(KnobMadInterface):
             redirect_stderr=redirect_stderr,
             debug=debug,
         )
-        if isinstance(accelerator, PSB):
-            self.enable_quadrupole_fringe()
-        if not dipole_fshift:
-            self.disable_dipole_fshift()
         self._mad_logfile = str(mad_logfile) if mad_logfile is not None else None
         self.pt = float(pt)
         if machine_state is not None:

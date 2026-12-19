@@ -58,8 +58,6 @@ def _bpm_data(setup) -> pd.DataFrame:
 
 def _zero_orbit(accelerator) -> pd.DataFrame:
     interface = AcceleratorMadInterface(accelerator)
-    interface.enable_quadrupole_fringe()
-    interface.disable_dipole_fshift()
     interface.observe()
     return interface.run_twiss(deltap=0.0, coupling=True)[["x", "y"]]
 
@@ -68,7 +66,7 @@ def _reconstruct(setup, data, n_bpm, *, reject: bool = True):
     accelerator = setup.machine.accelerator
     return calculate_acd_pz(
         data,
-        ModelDetails(accelerator=accelerator, pt=setup.measurement.pt, dipole_fshift=False),
+        ModelDetails(accelerator=accelerator, pt=setup.measurement.pt),
         ACDipoleConfig(
             ac_dipole_marker=ACD_ELEMENT,
             driven_tunes=DRIVEN_TUNES,
