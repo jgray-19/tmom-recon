@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from tmom_recon.model import ModelDetails, resolve_model_details
 
 from .madng_driver import ACDipoleMadDriver
+from .n_bpm import DEFAULT_N_BPM, NBpmEstimate
 from .reconstruction import SUMMARY_ATTR_NAME
 
 if TYPE_CHECKING:
@@ -38,6 +39,10 @@ class ACDipoleConfig:
     acquisition whose reconstructed BPM state disagrees with the model -- drop
     that acquisition rather than widen the tolerance. ``False`` only logs, and
     the caller must then check ``attrs["acd_state_consistency"]`` itself.
+
+    ``n_bpm`` sets how each side's BPM state is fitted
+    (:class:`~tmom_recon.acd.n_bpm.NBpmEstimate`; default: the BPM and its pi/2
+    neighbour, optics maps).
     """
 
     ac_dipole_marker: str
@@ -45,6 +50,7 @@ class ACDipoleConfig:
     bpm_upstream: str | None = None
     bpm_downstream: str | None = None
     reject_inconsistent_state: bool = True
+    n_bpm: NBpmEstimate = DEFAULT_N_BPM
 
 
 @dataclass(frozen=True)

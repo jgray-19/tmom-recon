@@ -56,19 +56,10 @@ jobs:
           python-version: ${{ env.python-version }}
           enable-cache: true
           activate-environment: true
-          cache-dependency-glob: "pyproject.toml"
+          cache-dependency-glob: "uv.lock"
 
-      - name: Ensure pip, setuptools and wheel
-        run: uv pip install --upgrade pip setuptools wheel
-
-      # pymadng-utils and xtrack-tools are not on PyPI. Their git URLs live here, not in
-      # [tool.uv.sources]: downstream repos (accelmo) install tmom-recon as a path
-      # dependency, and uv would then see two URLs for pymadng-utils and refuse to resolve.
       - name: Install package
-        run: >-
-          uv pip install '.[test]'
-          'pymadng-utils @ git+https://github.com/jgray-19/pymadng-utils.git'
-          'xtrack-tools @ git+https://github.com/jgray-19/xtrack_tools.git'
+        run: uv sync --frozen --extra test
 
       - name: Run ${{ matrix.shard }} tests
         run: |

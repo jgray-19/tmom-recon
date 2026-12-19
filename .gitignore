@@ -173,7 +173,6 @@ plots/
 *.out
 *.png
 .vscode/
-kalman/
 tests/data/sequences/*.mad
 tests/data/sequences/*.json
 experimental/

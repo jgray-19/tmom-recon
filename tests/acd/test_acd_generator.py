@@ -23,7 +23,6 @@ from tmom_recon import (
     ModelDetails,
     calculate_acd_pz,
 )
-from tmom_recon.reconstruction import _calculate_acd_global_pz
 
 from .acd_test_helpers import AC_DIPOLE_ELEMENT, _ac_dipole_segment_around_element, _get_driver
 
@@ -137,10 +136,7 @@ def test_generator_pt_update_refreshes_acd_models(data_dir, acd_tracking_setup) 
     from_generator = generator.update(pt=updated_pt)
     one_shot = calculate_acd_pz(
         tracking_df,
-        ModelDetails(
-            accelerator=driver.accelerator,
-            pt=updated_pt,
-        ),
+        ModelDetails(accelerator=driver.accelerator, pt=updated_pt),
         config,
         closed_orbit_at_zero=measured_zero_reference_for_simulation(tracking_df),
         orbit_mode="dynamic",
@@ -151,36 +147,7 @@ def test_generator_pt_update_refreshes_acd_models(data_dir, acd_tracking_setup) 
 
 
 @pytest.mark.slow
-def test_global_generator_update_matches_one_shot(data_dir, acd_tracking_setup) -> None:
-    """With ``global_markers`` the generator gives the one-shot global markers."""
-    tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
-    model_details = ModelDetails(accelerator=driver.accelerator, pt=driver.pt)
-    config = _config(bpm_upstream=bpm_up, bpm_downstream=bpm_dn)
-    reference = measured_zero_reference_for_simulation(tracking_df)
-
-    generator = ACDipolePzGenerator._build(
-        data=tracking_df,
-        closed_orbit_at_zero=reference,
-        orbit_mode="dynamic",
-        model_details=model_details,
-        config=config,
-        global_markers=True,
-    )
-    from_generator = generator.update()
-    one_shot = _calculate_acd_global_pz(
-        tracking_df,
-        model_details,
-        config,
-        closed_orbit_at_zero=reference,
-        orbit_mode="dynamic",
-    )
-
-    pd.testing.assert_frame_equal(from_generator, one_shot)
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("global_markers", [False, True], ids=["tracked", "global"])
-def test_generator_removes_bpm_gains(data_dir, acd_tracking_setup, global_markers) -> None:
+def test_generator_removes_bpm_gains(data_dir, acd_tracking_setup) -> None:
     """Data and blank closed orbit read with gains, rebuilt with them, give the gain-free
     reconstruction; no gains restores it."""
     tracking_df, driver, bpm_up, bpm_dn = _setup(data_dir, acd_tracking_setup)
@@ -209,13 +176,12 @@ def test_generator_removes_bpm_gains(data_dir, acd_tracking_setup, global_marker
         scaled_orbit[plane] *= 1.0 + np.array([gains[plane, str(n).upper()] for n in orbit.index])
 
     def build(frame, blank):
-        return ACDipolePzGenerator._build(
+        return ACDipolePzGenerator.build(
             data=frame,
             closed_orbit_at_zero=blank,
             orbit_mode="dynamic",
             model_details=model_details,
             config=config,
-            global_markers=global_markers,
         )
 
     reference = build(with_orbit, orbit).update()

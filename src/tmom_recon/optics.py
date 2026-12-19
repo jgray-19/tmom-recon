@@ -81,6 +81,8 @@ BETA_COLUMNS = ("betx", "bety")
 ALPHA_COLUMNS = ("alfx", "alfy")
 DISPERSION_COLUMNS = ("dx", "dy", "dpx", "dpy")
 SECOND_ORDER_DISPERSION_COLUMNS = ("ddx", "ddpx", "ddy", "ddpy")
+# omc3 coupling-RDT files and the (real, imaginary) columns they give the measured twiss.
+COUPLING_FILES = {"f1001": ("f1001r", "f1001i"), "f1010": ("f1010r", "f1010i")}
 
 CATEGORY_COLUMNS: dict[OpticsCategory, tuple[str, ...]] = {
     "phase": PHASE_COLUMNS,
@@ -248,7 +250,24 @@ def load_measurement_twiss(
     tws.index.name = (tws.index.name or "name").lower()
     tws.columns = [str(col).lower() for col in tws.columns]
     tws.headers = {str(key).lower(): value for key, value in tws.headers.items()}
+    if not reverse_meas_tws:
+        _add_measured_coupling(tws, Path(measurement_dir))
     return tws, dispersion_found
+
+
+def _add_measured_coupling(tws: pd.DataFrame, measurement_dir: Path) -> None:
+    """Add the measured ``f1001``/``f1010`` per BPM where omc3 wrote them.
+
+    Not loaded for a reversed (beam 2) measurement order, whose RDT convention differs.
+    """
+    import tfs
+
+    for rdt, (real, imag) in COUPLING_FILES.items():
+        path = measurement_dir / f"{rdt}.tfs"
+        if path.is_file():
+            table = tfs.read(path, index="NAME")
+            tws[real] = table["REAL"].reindex(tws.index).to_numpy(float)
+            tws[imag] = table["IMAG"].reindex(tws.index).to_numpy(float)
 
 
 def _resolve_sources(
@@ -369,7 +388,7 @@ def resolve_optics(
     *,
     optics_tws: tfs.TfsDataFrame,
     zero_tws: pd.DataFrame,
-    optics: OpticsInput = OpticsInput(),  # noqa: B008 - frozen dataclass
+    optics: OpticsInput = OpticsInput(),
     model_errors: ModelOpticsErrors | None = None,
     bpm_names: Collection[str] | None = None,
     measured: LoadedMeasurement | None = None,

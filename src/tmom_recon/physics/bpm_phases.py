@@ -97,6 +97,19 @@ def phase_advance_matrix_from_tws(mu: pd.Series, tune: float, *, forward: bool) 
     return _accumulate_phase_matrix(mu.to_numpy(float), float(tune), mu.index, forward=forward)
 
 
+def ranked_phase_candidates(advance: np.ndarray, target: float = 0.25) -> np.ndarray:
+    """Indices of the non-degenerate *advance* (turns), closest to *target* first.
+
+    Degenerate: within ``DEGENERACY_BAND`` of a multiple of half a turn other than
+    *target*, where ``sin(dphi) -> 0`` and a BPM carries no information on the angle.
+    """
+    advance = np.asarray(advance, dtype=float)
+    distance = np.abs(advance - target)
+    near_half_turn = np.abs(advance - 0.5 * np.round(advance / 0.5)) <= DEGENERACY_BAND
+    usable = np.flatnonzero(~near_half_turn | (distance <= DEGENERACY_BAND))
+    return usable[np.argsort(distance[usable], kind="stable")]
+
+
 def _phase_pair_var_forward(
     var_mu: np.ndarray, i: np.ndarray, j: np.ndarray, total_var: float
 ) -> np.ndarray:
@@ -182,10 +195,6 @@ def _find_bpm_phase(
     """
     n = len(phase_matrix.index)
 
-    # Multiples of pi (in turns) where sin(dphi) -> 0 and the two-BPM momentum
-    # reconstruction becomes singular; avoided unless no alternative exists.
-    degenerate_points = [p for p in (0.0, 0.5, 1.0) if not np.isclose(p, target)]
-
     idx = np.full(n, -1, dtype=int)
 
     for i in range(n):
@@ -199,14 +208,10 @@ def _find_bpm_phase(
             continue
 
         advance = row[candidates]
-        degenerate = np.zeros(len(candidates), dtype=bool)
-        for point in degenerate_points:
-            degenerate |= np.abs(advance - point) <= DEGENERACY_BAND
-        if not np.all(degenerate):
-            candidates = candidates[~degenerate]
-            advance = advance[~degenerate]
-
-        idx[i] = candidates[np.argmin(np.abs(advance - target))]
+        ranked = ranked_phase_candidates(advance, target)
+        # Degenerate candidates only when nothing else is in range.
+        best = ranked[0] if len(ranked) else np.argmin(np.abs(advance - target))
+        idx[i] = candidates[best]
 
     # Build output DataFrame
     delta = np.full(n, np.nan)
