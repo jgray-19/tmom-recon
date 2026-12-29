@@ -33,24 +33,6 @@ def _gd_optimal_threshold(singular_values: np.ndarray, rows: int, cols: int) -> 
     return max(chosen_rank, 1)
 
 
-def _known_noise_threshold_rank(
-    singular_values: np.ndarray,
-    rows: int,
-    cols: int,
-    threshold_scale: float,
-) -> tuple[int, float]:
-    """Return the rank above the known-noise singular-value edge.
-
-    The caller should pass singular values from a whitened matrix whose noise
-    entries have unit variance. For an independent Gaussian noise matrix, the
-    largest noise singular value concentrates near ``sqrt(rows) + sqrt(cols)``.
-    """
-    threshold = float(threshold_scale) * (np.sqrt(rows) + np.sqrt(cols))
-    chosen_rank = int(np.sum(singular_values > threshold))
-    logger.debug("Known-noise SVD threshold %.6g retained %d modes", threshold, chosen_rank)
-    return chosen_rank, threshold
-
-
 def _fill_small_nans(matrix: np.ndarray, max_gap: int = 5) -> np.ndarray:
     """Interpolate short NaN gaps along each BPM column.
 
@@ -210,72 +192,49 @@ def _select_rank(
     shape: tuple[int, ...],
     singular_values: np.ndarray,
     rank: int | str,
-    *,
-    known_noise_threshold_scale: float | None = None,
-) -> tuple[int, float | None]:
+) -> int:
     """Resolve the requested SVD rank.
 
     Args:
         shape: Shape of the decomposed matrix.
         singular_values: Singular values from the decomposition.
         rank: Integer rank or ``"auto"``.
-        known_noise_threshold_scale: Optional multiplier for the whitened
-            known-noise singular-value edge. When provided, ``rank`` must be
-            ``"known_noise"``.
 
     Returns:
-        Chosen rank and the known-noise threshold when applicable.
+        Chosen rank.
     """
     rows, cols = shape
     logger.debug(
         "SVD completed for %dx%d matrix with %d singular values", rows, cols, len(singular_values)
     )
-    if rank == "known_noise":
-        if known_noise_threshold_scale is None:
-            raise ValueError("known-noise rank selection requires a threshold scale")
-        chosen_rank, threshold = _known_noise_threshold_rank(
-            singular_values, rows, cols, known_noise_threshold_scale
-        )
-        return chosen_rank, threshold
-
     chosen_rank = (
         _gd_optimal_threshold(singular_values, rows, cols) if rank == "auto" else int(rank)
     )
     logger.debug("Chosen rank: %d", chosen_rank)
-    return chosen_rank, None
+    return chosen_rank
 
 
 def _truncated_svd(
     matrix: np.ndarray,
     rank: int | str,
-    *,
-    known_noise_threshold_scale: float | None = None,
-) -> tuple[np.ndarray, int, np.ndarray, float | None]:
+) -> tuple[np.ndarray, int, np.ndarray]:
     """Reconstruct a matrix from its leading singular modes.
 
     Args:
         matrix: Input matrix to decompose.
         rank: Integer rank or ``"auto"``.
-        known_noise_threshold_scale: Optional multiplier for the whitened
-            known-noise singular-value edge.
 
     Returns:
-        Reconstructed matrix, chosen rank, full singular value spectrum, and
-        known-noise threshold when applicable.
+        Reconstructed matrix, chosen rank and full singular value spectrum.
     """
     u_matrix, singular_values, vt_matrix = np.linalg.svd(matrix, full_matrices=False)
-    chosen_rank, threshold = _select_rank(
-        matrix.shape,
-        singular_values,
-        rank,
-        known_noise_threshold_scale=known_noise_threshold_scale,
-    )
+    chosen_rank = _select_rank(matrix.shape, singular_values, rank)
     reconstructed = (
         u_matrix[:, :chosen_rank]
         @ np.diag(singular_values[:chosen_rank])
         @ vt_matrix[:chosen_rank, :]
     )
-    return reconstructed, chosen_rank, singular_values, threshold
+    return reconstructed, chosen_rank, singular_values
 
 
 def _prepare_column_scales(
@@ -323,9 +282,8 @@ def _svd_clean_matrix(
     variance_matrix: np.ndarray | None = None,
     variance_name: str = "measurement",
     fix_zero_columns: bool = False,
-    known_noise_threshold_scale: float | None = None,
     n_planes: int = 1,
-) -> tuple[np.ndarray, int, np.ndarray, float | None]:
+) -> tuple[np.ndarray, int, np.ndarray]:
     """Clean a turn-by-device matrix with truncated SVD.
 
     Args:
@@ -344,17 +302,11 @@ def _svd_clean_matrix(
             derives one standard deviation per device column, whitens each
             column before applying SVD, and rescales afterwards.
         variance_name: Plane name used in validation messages.
-        known_noise_threshold_scale: Optional multiplier for the whitened
-            known-noise singular-value edge. Requires ``variance_matrix``.
         n_planes: Number of equal column blocks, centred separately.
 
     Returns:
-        Cleaned matrix, chosen rank, full singular value spectrum, and
-        known-noise threshold when applicable.
+        Cleaned matrix, chosen rank and full singular value spectrum.
     """
-    if known_noise_threshold_scale is not None and variance_matrix is None:
-        raise ValueError("known-noise SVD cleaning requires measurement variances")
-
     if not fix_zero_columns:
         # Exact zeros are an OP dead-reading workaround signalling a faulty BPM, not
         # real measurements. Match harpy: drop the whole BPM (column) if any of its
@@ -367,9 +319,7 @@ def _svd_clean_matrix(
     if variance_matrix is None:
         centre_offset = _plane_centres(filled_matrix, centre, None, n_planes)
         centred_matrix = np.nan_to_num(filled_matrix - centre_offset, copy=False)
-        reconstructed, chosen_rank, singular_values, threshold = _truncated_svd(
-            centred_matrix, rank
-        )
+        reconstructed, chosen_rank, singular_values = _truncated_svd(centred_matrix, rank)
         cleaned_matrix = reconstructed + centre_offset
     else:
         column_scales = _prepare_column_scales(
@@ -383,16 +333,11 @@ def _svd_clean_matrix(
         centre_offset = _plane_centres(filled_matrix, centre, weights, n_planes)
         centred_matrix = filled_matrix - centre_offset
         scaled_matrix = np.nan_to_num(centred_matrix / column_scales, copy=False)
-        svd_rank = "known_noise" if known_noise_threshold_scale is not None else rank
-        reconstructed, chosen_rank, singular_values, threshold = _truncated_svd(
-            scaled_matrix,
-            svd_rank,
-            known_noise_threshold_scale=known_noise_threshold_scale,
-        )
+        reconstructed, chosen_rank, singular_values = _truncated_svd(scaled_matrix, rank)
         cleaned_matrix = reconstructed * column_scales + centre_offset
 
     cleaned_matrix[missing_mask] = np.nan
-    return cleaned_matrix, chosen_rank, singular_values, threshold
+    return cleaned_matrix, chosen_rank, singular_values
 
 
 def _clean_planes(
@@ -404,7 +349,6 @@ def _clean_planes(
     max_nan_gap: int,
     fix_zero_columns: bool,
     weighted: bool,
-    known_noise_threshold_scale: float | None = None,
 ) -> pd.DataFrame:
     """Clean ``x`` and ``y`` with one SVD of the turn-by-BPM matrix ``[x | y]``.
 
@@ -432,15 +376,14 @@ def _clean_planes(
         if weighted
         else None
     )
-    cleaned, chosen_rank, singular_values, threshold = _svd_clean_matrix(
+    cleaned, chosen_rank, singular_values = _svd_clean_matrix(
         matrix,
         centre=center,
-        rank="known_noise" if known_noise_threshold_scale is not None else rank,
+        rank=rank,
         max_nan_gap=max_nan_gap,
         variance_matrix=variance,
         variance_name="measurement",
         fix_zero_columns=fix_zero_columns,
-        known_noise_threshold_scale=known_noise_threshold_scale,
         n_planes=2,
     )
     n_bpms = len(bpm_list)
@@ -457,8 +400,6 @@ def _clean_planes(
     result.attrs["centre"] = center
     result.attrs["center"] = center
     result.attrs["svd_weighted"] = weighted
-    if threshold is not None:
-        result.attrs["svd_known_noise_threshold"] = threshold
     return result
 
 
@@ -542,54 +483,4 @@ def weighted_svd_clean_measurements(
         max_nan_gap=max_nan_gap,
         fix_zero_columns=fix_zero_columns,
         weighted=True,
-    )
-
-
-def known_noise_svd_clean_measurements(
-    meas_df: pd.DataFrame,
-    bpm_list: list[str] | None = None,
-    center: str | None = "bpm",
-    threshold_scale: float = 1.0,
-    max_nan_gap: int = 5,
-    fix_zero_columns: bool = False,
-) -> pd.DataFrame:
-    """Clean BPM measurements with a variance-informed joint SVD noise cut.
-
-    Whitens each BPM column of ``[x | y]`` by its ``var_x``/``var_y``, keeps
-    singular modes above ``threshold_scale * (sqrt(n_turns) + sqrt(2 n_bpms))``,
-    then rescales back to physical units.
-
-    Args:
-        meas_df: Long-format measurement table containing at least ``turn``,
-            ``name``, ``x``, ``y``, ``var_x``, and ``var_y`` columns.
-        bpm_list: Optional BPM ordering. When omitted, the order from
-            ``meas_df`` is used.
-        center: Centring mode: ``"bpm"``, ``"global"`` (per plane), or ``None``.
-        threshold_scale: Multiplier on the whitened random-matrix noise edge.
-            Values above one are more conservative and cut more modes.
-        max_nan_gap: Largest contiguous missing span to interpolate before
-            decomposition.
-        fix_zero_columns: Whether exact zeros are valid measurements. By
-            default, any BPM column containing an exact zero is treated as a
-            dead-reading column and returned as NaN.
-
-    Returns:
-        Copy of the input measurements with cleaned ``x`` and ``y`` values.
-
-    Raises:
-        ValueError: If variance columns are missing or ``threshold_scale`` is
-            not finite and positive.
-    """
-    logger.info("Starting known-noise SVD cleaning of measurements")
-    if not np.isfinite(threshold_scale) or threshold_scale <= 0.0:
-        raise ValueError("threshold_scale must be finite and positive")
-    return _clean_planes(
-        meas_df,
-        bpm_list,
-        center=center,
-        rank="known_noise",
-        max_nan_gap=max_nan_gap,
-        fix_zero_columns=fix_zero_columns,
-        weighted=True,
-        known_noise_threshold_scale=threshold_scale,
     )

@@ -5,11 +5,9 @@ import pytest
 from tmom_recon.physics.bpm_phases import (
     DEGENERACY_BAND,
     barrier_block_matrix,
-    next_bpm_to_pi,
     next_bpm_to_pi_2,
     phase_advance_matrix_from_edges,
     phase_advance_matrix_from_tws,
-    prev_bpm_to_pi,
     prev_bpm_to_pi_2,
 )
 
@@ -41,15 +39,6 @@ expected_results = {
         "names": ["BPM7", "BPM7", "BPM1", "BPM1", "BPM2", "BPM4", "BPM6", "BPM6"],
         "deltas": [-0.05, 0.05, -0.05, 0.05, 0.05, 0.05, -0.05, 0.05],
     },
-    "next_bpm_to_pi": {
-        # . FROM   BPM1.   BPM2.   BPM3.   BPM4.   BPM5.   BPM6.   BPM7.   BPM8
-        "names": ["BPM6", "BPM7", "BPM8", "BPM8", "BPM1", "BPM1", "BPM2", "BPM3"],
-        "deltas": [0, 0, 0.05, -0.05, 0.1, 0, 0, -0.05],
-    },
-    "prev_bpm_to_pi": {
-        "names": ["BPM4", "BPM5", "BPM6", "BPM6", "BPM1", "BPM2", "BPM4", "BPM5"],
-        "deltas": [0, 0, -0.1, 0, -0.1, 0, 0, 0],
-    },
 }
 
 
@@ -63,25 +52,6 @@ expected_results = {
 def test_bpm_to_pi_2(func, mu_fixture, request):
     mu = request.getfixturevalue(mu_fixture)
     tune = 1.0
-
-    forward = "next" in func.__name__
-    result = func(phase_advance_matrix_from_tws(mu, tune, forward=forward))
-
-    key = "next_bpm" if forward else "prev_bpm"
-    expected = expected_results[func.__name__]
-    assert all(result[key] == expected["names"])
-    assert np.allclose(result["delta"], expected["deltas"])
-
-
-@pytest.mark.parametrize(
-    "func, mu_fixture, tune",
-    [
-        (next_bpm_to_pi, "next_mu", 1.0),
-        (prev_bpm_to_pi, "prev_mu", 0.8),
-    ],
-)
-def test_bpm_to_pi(func, mu_fixture, tune, request):
-    mu = request.getfixturevalue(mu_fixture)
 
     forward = "next" in func.__name__
     result = func(phase_advance_matrix_from_tws(mu, tune, forward=forward))
@@ -141,17 +111,6 @@ def test_pi_2_selects_closest_phase_within_oscillation():
     matrix = phase_advance_matrix_from_tws(mu, 1.0, forward=True)
     result = next_bpm_to_pi_2(matrix)
     _assert_closest_within_oscillation(matrix, result, "next_bpm", 0.25)
-
-
-def test_pi_selects_closest_phase_within_oscillation():
-    """For π, the matched BPM has cumulative phase advance closest to 0.5 turns."""
-    mu = pd.Series(
-        np.linspace(0, 0.95, 50),  # 50 BPMs over nearly 1 full turn
-        index=[f"BPM{i}" for i in range(50)],
-    )
-    matrix = phase_advance_matrix_from_tws(mu, 1.0, forward=True)
-    result = next_bpm_to_pi(matrix)
-    _assert_closest_within_oscillation(matrix, result, "next_bpm", 0.5)
 
 
 def test_barrier_block_matrix_forward_and_backward():
