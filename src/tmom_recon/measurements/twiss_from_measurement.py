@@ -36,6 +36,15 @@ from omc3.optics_measurements.constants import (
 
 LOGGER = logging.getLogger(__name__)
 
+# x and s both change sign from beam 2 to beam 4, so x' and y keep theirs
+REVERSED_SIGN = (
+    f"{ALPHA}X",
+    f"{ALPHA}Y",
+    f"{ORBIT}X",
+    f"{DISPERSION}X",
+    f"{MOMENTUM_DISPERSION}Y",
+)
+
 
 def build_twiss_from_measurements(
     measurement_dir: Path,
@@ -114,9 +123,10 @@ def build_twiss_from_measurements(
     # Add optics measurements
     twiss_df = _add_optics_columns(twiss_df, measurements, bpm_index)
     if dispersion_found:
-        twiss_df = _add_dispersion_columns(
-            twiss_df, measurements, bpm_index, negate=reverse_bpm_order
-        )
+        twiss_df = _add_dispersion_columns(twiss_df, measurements, bpm_index)
+    if reverse_bpm_order:
+        flipped = [column for column in REVERSED_SIGN if column in twiss_df]
+        twiss_df[flipped] *= -1
 
     # Extract phase data for valid BPMs
     twiss_df[f"{PHASE_ADV}X"] = np.array([phase_data_x.mu[bpm] for bpm in bpm_index])
@@ -187,13 +197,11 @@ def _add_columns(
     twiss_df: tfs.TfsDataFrame,
     mapping: dict[str, tuple[pd.DataFrame, str]],
     bpm_index: pd.Index,
-    negate: bool = False,
 ) -> tfs.TfsDataFrame:
     """Generic function to add columns to twiss dataframe based on a mapping."""
     out = twiss_df.copy(deep=True)
-    factor = -1 if negate else 1
     for col_name, (source_df, source_col) in mapping.items():
-        out[col_name] = source_df.loc[bpm_index, source_col].values * factor
+        out[col_name] = source_df.loc[bpm_index, source_col].values
     return out
 
 
@@ -220,7 +228,6 @@ def _add_dispersion_columns(
     twiss_df: tfs.TfsDataFrame,
     measurements: dict[str, pd.DataFrame],
     bpm_index: pd.Index,
-    negate: bool = False,
 ) -> tfs.TfsDataFrame:
     """Add dispersion columns to twiss dataframe."""
     dispersion_map_x = {
@@ -233,7 +240,7 @@ def _add_dispersion_columns(
         for column in (f"{DISPERSION}Y", f"{MOMENTUM_DISPERSION}Y")
         if column in measurements["disp_y"]
     }
-    out = _add_columns(twiss_df, dispersion_map_x, bpm_index, negate=negate)
+    out = _add_columns(twiss_df, dispersion_map_x, bpm_index)
     return _add_columns(out, dispersion_map_y, bpm_index)
 
 

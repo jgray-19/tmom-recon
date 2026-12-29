@@ -106,8 +106,10 @@ def assign_bpm_variances(
         # remove rows BPMCS.
         df = df[~df.index.str.startswith("BPMCS.")]
     df.index.name = "name"
-    df["var_x"] = df.index.map(lambda bpm: resolve_bpm_variance(bpm, var_x_by_bpm))
-    df["var_y"] = df.index.map(lambda bpm: resolve_bpm_variance(bpm, var_y_by_bpm))
+    # One lookup per BPM, not per row: a turn-by-turn table repeats each name every turn
+    codes, names = pd.factorize(df.index)
+    for column, per_bpm in (("var_x", var_x_by_bpm), ("var_y", var_y_by_bpm)):
+        df[column] = np.array([resolve_bpm_variance(bpm, per_bpm) for bpm in names])[codes]
 
     if bad_bpms:
         bad_bpm_set = {bpm.upper() for bpm in bad_bpms}

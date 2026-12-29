@@ -25,7 +25,7 @@ def _get_driver(
         accelerator=LHC(
             beam=1,
             sequence_file=seq,
-            kinetic_energy=6800,
+            energy=6800,
             dipole_fshift=False,
         ),
         pt=pt,

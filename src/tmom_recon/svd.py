@@ -101,12 +101,37 @@ def _pivot_to_matrix(
     Returns:
         Pivoted matrix.
     """
-    pivoted = (
-        meas_df.pivot(index="turn", columns="name", values=component)
-        .reindex(index=turn_range)
-        .reindex(columns=bpm_list)
-    )
-    return pivoted.to_numpy(dtype=float)
+    rows, cols = _matrix_cells(meas_df, turn_range, bpm_list)
+    return _fill_matrix(meas_df, component, rows, cols, (len(turn_range), len(bpm_list)))
+
+
+def _matrix_cells(
+    meas_df: pd.DataFrame, turn_range: np.ndarray, bpm_list: list[str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Matrix row and column of every table row; -1 outside ``turn_range`` or ``bpm_list``."""
+    rows = meas_df["turn"].to_numpy(dtype=np.int64) - int(turn_range[0])
+    rows[(rows < 0) | (rows >= len(turn_range))] = -1
+    codes, names = pd.factorize(meas_df["name"])
+    cols = pd.Index(bpm_list).get_indexer(names)[codes]
+    inside = (rows >= 0) & (cols >= 0)
+    filled = np.zeros((len(turn_range), len(bpm_list)), dtype=bool)
+    filled[rows[inside], cols[inside]] = True
+    if filled.sum() != inside.sum():
+        raise ValueError("Measurement table has duplicate (turn, name) rows")
+    return rows, cols
+
+
+def _fill_matrix(
+    meas_df: pd.DataFrame,
+    component: str,
+    rows: np.ndarray,
+    cols: np.ndarray,
+    shape: tuple[int, int],
+) -> np.ndarray:
+    matrix = np.full(shape, np.nan)
+    inside = (rows >= 0) & (cols >= 0)
+    matrix[rows[inside], cols[inside]] = meas_df[component].to_numpy(dtype=float)[inside]
+    return matrix
 
 
 def _compute_centre(
@@ -399,9 +424,11 @@ def _clean_planes(
 
     turn_range = np.arange(int(meas_df["turn"].min()), int(meas_df["turn"].max()) + 1)
     logger.debug("Processing %d BPMs over %d turns", len(bpm_list), len(turn_range))
-    matrix = np.hstack([_pivot_to_matrix(meas_df, p, turn_range, bpm_list) for p in "xy"])
+    rows, cols = _matrix_cells(meas_df, turn_range, bpm_list)
+    shape = (len(turn_range), len(bpm_list))
+    matrix = np.hstack([_fill_matrix(meas_df, p, rows, cols, shape) for p in "xy"])
     variance = (
-        np.hstack([_pivot_to_matrix(meas_df, f"var_{p}", turn_range, bpm_list) for p in "xy"])
+        np.hstack([_fill_matrix(meas_df, f"var_{p}", rows, cols, shape) for p in "xy"])
         if weighted
         else None
     )
@@ -417,14 +444,14 @@ def _clean_planes(
         n_planes=2,
     )
     n_bpms = len(bpm_list)
-    result = meas_df.set_index(["turn", "name"])
+    result = meas_df[["turn", "name", *meas_df.columns.drop(["turn", "name"])]].reset_index(
+        drop=True
+    )
+    inside = (rows >= 0) & (cols >= 0)
     for i, plane in enumerate("xy"):
-        block = cleaned[:, i * n_bpms : (i + 1) * n_bpms]
-        index = pd.MultiIndex.from_arrays(
-            [np.repeat(turn_range, n_bpms), np.tile(bpm_list, len(turn_range))],
-            names=["turn", "name"],
-        )
-        result[plane] = pd.Series(block.reshape(-1), index=index)
+        values = np.full(len(result), np.nan)
+        values[inside] = cleaned[rows[inside], i * n_bpms + cols[inside]]
+        result[plane] = values
     result.attrs["svd_rank"] = chosen_rank
     result.attrs["svd_singular_values"] = tuple(float(v) for v in singular_values)
     result.attrs["centre"] = center
@@ -432,7 +459,7 @@ def _clean_planes(
     result.attrs["svd_weighted"] = weighted
     if threshold is not None:
         result.attrs["svd_known_noise_threshold"] = threshold
-    return result.reset_index()
+    return result
 
 
 def svd_clean_measurements(

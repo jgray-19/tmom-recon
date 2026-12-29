@@ -1,7 +1,6 @@
 """Integration helpers for generated-model AC-dipole reconstruction.
 
-The AC-dipole layer builds on :func:`tmom_recon.model.resolve_model_details` with
-two generated models: an undriven transport model that keeps the marker in place,
+The AC-dipole layer generates two models: an undriven transport model that keeps the marker in place,
 and a driven optics model with the AC dipole installed.
 """
 
@@ -10,14 +9,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tmom_recon.model import ModelDetails, resolve_model_details
-
 from .madng_driver import ACDipoleMadDriver
 from .n_bpm import DEFAULT_N_BPM, NBpmEstimate
 from .reconstruction import SUMMARY_ATTR_NAME
 
 if TYPE_CHECKING:
     import pandas as pd
+
+    from tmom_recon.model import ModelDetails
 
 
 __all__ = [
@@ -96,32 +95,34 @@ def resolve_ac_dipole_config(
         install_ac_dipole_markers=True,
         machine_state=model_details.machine_state,
     )
-    tracking_model.twiss_elements = tracking_model.run_twiss(observe=0)
     closed_orbit_tws = tracking_model.run_twiss(observe=1, coupling=True, chrom=True, deltap=0.0)
-    optics = resolve_model_details(
-        model_details,
+    optics_model = ACDipoleMadDriver(
+        accelerator=model_details.accelerator,
+        pt=model_details.pt,
         observed_elements=config.ac_dipole_marker,
+        magnet_strengths=model_details.magnet_strengths,
         install_ac_dipole_markers=True,
+        machine_state=model_details.machine_state,
     )
-    natural = optics.model.run_twiss(observe=0, coupling=True, chrom=True, pt=optics.model.pt)
+    natural = optics_model.run_twiss(observe=0, coupling=True, chrom=True, pt=optics_model.pt)
     lens_tunes = (float(natural.headers["q1"] % 1.0), float(natural.headers["q2"] % 1.0))
     # install_ac_dipole takes an explicit deltap (its own API, not a twiss
     # closed-orbit search), so the pt -> dp/p conversion is still required here.
-    optics.model.install_ac_dipole(
+    optics_model.install_ac_dipole(
         nat_tunes=lens_tunes,
         drv_tunes=(float(config.driven_tunes[0]), float(config.driven_tunes[1])),
-        deltap=optics.model.accelerator.pt2dp(optics.model.pt),
+        deltap=optics_model.accelerator.pt2dp(optics_model.pt),
     )
-    optics_tws = optics.model.run_twiss(
+    optics_tws = optics_model.run_twiss(
         observe=1,
         coupling=True,
         chrom=True,
-        pt=optics.model.pt,
+        pt=optics_model.pt,
     )
     return ResolvedACDipoleConfig(
         config=config,
         model=tracking_model,
-        optics_model=optics.model,
+        optics_model=optics_model,
         optics_tws=optics_tws,
         closed_orbit_tws=closed_orbit_tws,
     )

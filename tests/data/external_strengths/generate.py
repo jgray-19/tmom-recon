@@ -55,7 +55,7 @@ def _write(machine: str, metadata: dict, strengths: dict[str, float]) -> None:
 
 def _lhc(machine: str) -> None:
     sequence = ROOT / "tests" / "data" / "sequences" / f"{machine}.seq"
-    accelerator = LHC(beam=1, sequence_file=sequence, kinetic_energy=6800)
+    accelerator = LHC(beam=1, sequence_file=sequence, energy=6800)
     interface = AcceleratorMadInterface(accelerator)
     try:
         strengths, _ = interface.apply_magnet_perturbations(
