@@ -27,5 +27,5 @@ def test_beta_from_reaches_the_loader(monkeypatch, tmp_path, beta_from, use_ampl
 
     monkeypatch.setattr(optics_module, "build_twiss_from_measurements", fake_build)
     with pytest.raises(RuntimeError, match="stop"):
-        optics_module.load_measurement(tmp_path, beta_from=beta_from)
+        optics_module.load_measurement_twiss(tmp_path, beta_from=beta_from)
     assert seen["use_amplitude_beta"] is use_amplitude

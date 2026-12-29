@@ -48,10 +48,6 @@ class LatticeMaps:
     ddpy: Mapping[str, float] | None = None
 
 
-def get_rng(rng: np.random.Generator | None) -> np.random.Generator:
-    return rng or np.random.default_rng()
-
-
 def neighbour_plane_factors(
     phi: np.ndarray, *, is_prev: bool
 ) -> tuple[int, int, np.ndarray, np.ndarray, np.ndarray]:
@@ -238,60 +234,6 @@ def weighted_average_from_weights(data_p: pd.DataFrame, data_n: pd.DataFrame) ->
     return data_avg
 
 
-def weighted_average_from_angles(
-    data_p: pd.DataFrame,
-    data_n: pd.DataFrame,
-    beta_x_map: Mapping[str, float],
-    beta_y_map: Mapping[str, float],
-) -> pd.DataFrame:
-    # Align dataframes by sorting on name and turn
-    data_p_aligned, data_n_aligned = align_by_name_turn(data_p, data_n)
-
-    data_avg = data_p_aligned.copy(deep=True)
-
-    psi_x_prev = (data_p_aligned["delta_x_p"].to_numpy() + 0.25) * 2 * np.pi
-    psi_y_prev = (data_p_aligned["delta_y_p"].to_numpy() + 0.25) * 2 * np.pi
-    psi_x_next = (data_n_aligned["delta_x_n"].to_numpy() + 0.25) * 2 * np.pi
-    psi_y_next = (data_n_aligned["delta_y_n"].to_numpy() + 0.25) * 2 * np.pi
-
-    inv_beta_x = 1.0 / data_p_aligned["betax"].to_numpy()
-    inv_beta_y = 1.0 / data_p_aligned["betay"].to_numpy()
-    inv_beta_p_x = 1.0 / data_p_aligned["bpm_x_p"].map(beta_x_map).to_numpy()
-    inv_beta_p_y = 1.0 / data_p_aligned["bpm_y_p"].map(beta_y_map).to_numpy()
-    inv_beta_n_x = 1.0 / data_n_aligned["bpm_x_n"].map(beta_x_map).to_numpy()
-    inv_beta_n_y = 1.0 / data_n_aligned["bpm_y_n"].map(beta_y_map).to_numpy()
-
-    wpx_prev = weights(psi_x_prev, inv_beta_p_x, inv_beta_x)
-    wpy_prev = weights(psi_y_prev, inv_beta_p_y, inv_beta_y)
-    wpx_next = weights(psi_x_next, inv_beta_n_x, inv_beta_x)
-    wpy_next = weights(psi_y_next, inv_beta_n_y, inv_beta_y)
-
-    eps = 0.0
-    data_avg["px"] = (
-        wpx_prev * data_p_aligned["px"].to_numpy() + wpx_next * data_n_aligned["px"].to_numpy()
-    ) / (wpx_prev + wpx_next + eps)
-    data_avg["py"] = (
-        wpy_prev * data_p_aligned["py"].to_numpy() + wpy_next * data_n_aligned["py"].to_numpy()
-    ) / (wpy_prev + wpy_next + eps)
-
-    # Handle NaNs: if one df has NaN, use the other df's value
-    mask_px_p_nan = np.isnan(data_p_aligned["px"])
-    mask_px_n_nan = np.isnan(data_n_aligned["px"])
-    mask_py_p_nan = np.isnan(data_p_aligned["py"])
-    mask_py_n_nan = np.isnan(data_n_aligned["py"])
-
-    # fmt: off
-    data_avg["px"] = np.where(mask_px_p_nan & ~mask_px_n_nan, data_n_aligned["px"], data_avg["px"])
-    data_avg["px"] = np.where(mask_px_n_nan & ~mask_px_p_nan, data_p_aligned["px"], data_avg["px"])
-
-    data_avg["py"] = np.where(mask_py_p_nan & ~mask_py_n_nan, data_n_aligned["py"], data_avg["py"])
-    data_avg["py"] = np.where(mask_py_n_nan & ~mask_py_p_nan, data_p_aligned["py"], data_avg["py"])
-    # fmt: on
-
-    # Restore original order
-    return data_avg
-
-
 def sync_endpoints(data_p: pd.DataFrame, data_n: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     data_p_out = data_p.copy(deep=True)
     data_n_out = data_n.copy(deep=True)
@@ -303,19 +245,3 @@ def sync_endpoints(data_p: pd.DataFrame, data_n: pd.DataFrame) -> tuple[pd.DataF
             0, data_n.columns.get_loc(col)
         ]
     return data_p_out, data_n_out
-
-
-def _require_full_coverage(data: pd.DataFrame, co: pd.DataFrame, what: str) -> None:
-    """Fail loudly when *co* does not cover every BPM in *data*.
-
-    Mapping a missing BPM yields NaN, which silently propagates through the
-    whole reconstruction as a plausible-looking result. An explicit error is the
-    only safe behaviour.
-    """
-    # `pandas` is a typing-only import here, so use the Series method.
-    missing = set(data["name"].unique()) - set(co.index)
-    if missing:
-        raise ValueError(
-            f"{what} is missing {len(missing)} BPM(s) present in the data: "
-            f"{sorted(map(str, missing))[:10]}"
-        )

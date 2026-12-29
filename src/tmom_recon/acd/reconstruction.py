@@ -34,7 +34,6 @@ from .models import (
 )
 from .n_bpm import (
     COUPLING_COLUMNS,
-    DEFAULT_N_BPM,
     NBpmEstimate,
     fit_side_state,
     model_coupling,
@@ -48,6 +47,7 @@ from .transport import (
 if TYPE_CHECKING:
     from tmom_recon.orbit_reference import OrbitReference
 
+    from .integration import ACDipoleConfig
     from .madng_driver import ACDipoleMadDriver
 
 LOGGER = logging.getLogger(__name__)
@@ -464,130 +464,6 @@ def _fit_ac_dipole_from_frames(
 # ---------------------------------------------------------------------------
 
 
-@dataclasses.dataclass(frozen=True)
-class PreparedACDInputs:
-    """Optics-independent inputs for AC-dipole reconstruction.
-
-    Produced once by :func:`prepare_ac_dipole_inputs` and consumed (possibly
-    many times, with different model twisses) by
-    :func:`reconstruct_from_prepared`. Holding the frozen, noise-injected,
-    name-normalised, BPM-filtered measurement data here means a re-run for a
-    new optics never re-validates, re-injects noise, or re-selects BPMs.
-
-    Note:
-        ``data`` still carries the closed orbit; it is removed per
-        reconstruction because the closed-orbit reference depends on the twiss.
-
-    Attributes:
-        data: Frozen measurement data, filtered to the available BPMs.
-        model: MAD-NG driver used for state transport.
-        marker_name: Resolved AC-dipole marker element name.
-        selection: Selected upstream/downstream BPM pair.
-        lattice_names: Lattice element names (used to normalise twiss indices).
-        lattice_bpm_order: Available BPMs in lattice order.
-        dpx_tune_frac, dpy_tune_frac: Driven tunes folded into ``(0, 0.5)``.
-        n_bpm: How each side's BPM state is fitted (:mod:`.n_bpm`).
-    """
-
-    data: pd.DataFrame
-    model: ACDipoleMadDriver
-    marker_name: str
-    selection: ACDipoleBPMSelection
-    lattice_names: list[str]
-    lattice_bpm_order: list[str]
-    dpx_tune_frac: float
-    dpy_tune_frac: float
-    reject_inconsistent_state: bool
-    n_bpm: NBpmEstimate
-
-
-def prepare_ac_dipole_inputs(
-    orig_data: pd.DataFrame,
-    tws: pd.DataFrame,
-    *,
-    ac_dipole_marker: str,
-    model: ACDipoleMadDriver,
-    dpx_tune: float,
-    dpy_tune: float,
-    bpm_upstream: str | None = None,
-    bpm_downstream: str | None = None,
-    reject_inconsistent_state: bool = True,
-    n_bpm: NBpmEstimate = DEFAULT_N_BPM,
-) -> PreparedACDInputs:
-    """Run the optics-independent half of the AC-dipole reconstruction once.
-
-    Validates and copies *orig_data*, injects measurement noise a single time,
-    normalises BPM/twiss names, selects the AC-dipole BPMs, filters the
-    data to those BPMs, and folds the driven tunes into ``(0, 0.5)``. The
-    result feeds :func:`reconstruct_from_prepared`, which may be called
-    repeatedly with different model twisses.
-
-    Args:
-        orig_data: Turn-by-turn BPM measurement DataFrame (``name, turn, x, y``
-            and optionally ``var_x, var_y``).
-        tws: A model twiss used only to determine which measured BPMs are present
-            in the optics (the BPM set is assumed stable across updates).
-        ac_dipole_marker: Lattice element name at which the kick is modelled.
-        model: MAD-NG driver providing the lattice element ordering.
-        dpx_tune: Horizontal driven tune (folded into ``(0, 0.5)``).
-        dpy_tune: Vertical driven tune.
-        bpm_upstream: Optional explicit upstream BPM name.
-        bpm_downstream: Optional explicit downstream BPM name.
-        reject_inconsistent_state: Raise :class:`ACDipoleStateConsistencyError`
-            when a reconstructed BPM state disagrees with the model. ``False``
-            only logs; the verdict is then in ``attrs["acd_state_consistency"]``
-            and the caller must check it.
-        n_bpm: See :class:`PreparedACDInputs`.
-
-    Returns:
-        A :class:`PreparedACDInputs` bundle.
-    """
-    validate_input(orig_data)
-    data = orig_data.copy(deep=True)
-    with contextlib.suppress(AttributeError, TypeError, ValueError):
-        data["name"] = data["name"].astype("category")
-
-    lattice_names = [str(name) for name in model.twiss_elements.index]
-    marker_name = resolve_name(ac_dipole_marker, lattice_names)
-    data = normalise_measurement_names(data, lattice_names)
-
-    tws = tws.copy(deep=True)
-    tws.index = tws.index.astype(str).str.upper()
-    measured_bpm_names = [str(name) for name in data["name"].unique()]
-    available_bpm_names = [name for name in measured_bpm_names if name in set(tws.index)]
-    selection = select_ac_dipole_bpms(
-        model.twiss_elements,
-        marker_name,
-        available_bpm_names,
-        bpm_upstream=bpm_upstream,
-        bpm_downstream=bpm_downstream,
-    )
-    LOGGER.info(
-        "Reconstructing AC-dipole kick at %s using upstream BPM %s and downstream BPM %s",
-        marker_name,
-        selection.upstream,
-        selection.downstream,
-    )
-
-    data = data[data["name"].isin(available_bpm_names)].copy(deep=True)
-    lattice_bpm_order = [
-        str(name) for name in model.twiss_elements.index if str(name) in set(available_bpm_names)
-    ]
-
-    return PreparedACDInputs(
-        data=data,
-        model=model,
-        marker_name=marker_name,
-        selection=selection,
-        lattice_names=lattice_names,
-        lattice_bpm_order=lattice_bpm_order,
-        dpx_tune_frac=_normalise_supplied_tune("dpx", float(dpx_tune)),
-        dpy_tune_frac=_normalise_supplied_tune("dpy", float(dpy_tune)),
-        reject_inconsistent_state=reject_inconsistent_state,
-        n_bpm=n_bpm,
-    )
-
-
 class ACDipoleStateConsistencyError(ValueError):
     """The reconstructed BPM state disagrees with the model's prediction.
 
@@ -722,30 +598,32 @@ SIDE_CONVENTIONS = {"upstream": ("before", +1), "downstream": ("after", -1)}
 def _fit_sides(
     data: pd.DataFrame,
     tws_bpm: pd.DataFrame,
-    prepared: PreparedACDInputs,
+    *,
+    selection: ACDipoleBPMSelection,
+    n_bpm: NBpmEstimate,
+    model: ACDipoleMadDriver,
     reference: OrbitReference,
     bpm_order: list[str],
 ) -> tuple[ACDipoleSide, ACDipoleSide]:
     """Each side's BPM state fitted from its N BPMs (absolute), on the turns both sides have."""
-    estimate = prepared.n_bpm
     fitted = {
         label: fit_side_state(
-            estimate,
+            n_bpm,
             data=data,
             tws_bpm=tws_bpm,
             bpm_order=bpm_order,
-            selection=prepared.selection,
+            selection=selection,
             side=label,
             reference=reference,
-            model=prepared.model,
+            model=model,
         )
         for label in SIDE_CONVENTIONS
     }
     common = np.intersect1d(*(side.frame["turn"].to_numpy() for side in fitted.values()))
     LOGGER.info(
         "AC-dipole states from %d BPMs per side (%s maps) on %d turns",
-        estimate.n_bpms,
-        estimate.maps,
+        n_bpm.n_bpms,
+        n_bpm.maps,
         len(common),
     )
     sides = []
@@ -757,7 +635,7 @@ def _fit_sides(
                 label,
                 marker_end,
                 direction,
-                getattr(prepared.selection, label),
+                getattr(selection, label),
                 side.frame.loc[keep].reset_index(drop=True),
                 state_jacobian={key: gain[:, keep] for key, gain in side.state_jacobian.items()},
                 reading_variances=side.variances,
@@ -766,25 +644,26 @@ def _fit_sides(
     return sides[0], sides[1]
 
 
-def reconstruct_from_prepared(
-    prepared: PreparedACDInputs,
+def reconstruct_ac_dipole(
+    orig_data: pd.DataFrame,
     tws: pd.DataFrame,
     *,
+    config: ACDipoleConfig,
+    model: ACDipoleMadDriver,
     reference: OrbitReference,
     resolved_optics: ResolvedOptics | None = None,
 ) -> tfs.TfsDataFrame:
-    """Reconstruct AC-dipole kicks for a given model twiss from prepared inputs.
+    """Reconstruct AC-dipole kicks and constrained BPM momenta.
 
-    The optics-dependent half of the pipeline: removes the closed orbit,
-    reconstructs BPM momenta, transports states to and from the AC-dipole marker
-    (re-tracking through MAD-NG, so it stays correct when the lattice magnets
-    have changed), and assembles the output. Safe to call repeatedly with
-    different *tws* / *resolved_tws* for the same *prepared* data.
+    Selects the BPMs around the marker, removes the closed orbit, reconstructs their
+    states, transports them to and from the marker through MAD-NG and fits the kick.
 
     Args:
-        prepared: Output of :func:`prepare_ac_dipole_inputs`.
-        tws: Model twiss for this reconstruction (optics + tune headers ``q1`` /
-            ``q2``). Used for model optics and state transport.
+        orig_data: Turn-by-turn BPM data (``name, turn, x, y``, optionally ``var_x, var_y``;
+            missing variances are 1).
+        tws: Model twiss with optics columns and tune headers ``q1`` / ``q2``.
+        config: Marker, driven tunes, BPM choice and estimator settings.
+        model: MAD-NG driver used for state transport.
         reference: Measured setting-zero positions and optional fitted angles. The
             positions are removed before reconstruction and restored in the
             returned physical state.
@@ -799,16 +678,42 @@ def reconstruct_from_prepared(
         (upstream BPM, marker before, marker after, downstream BPM) and the wide
         per-turn summary in ``attrs["summary"]``.
     """
-    model = prepared.model
-    marker_name = prepared.marker_name
-    selection = prepared.selection
-    dpx_tune_frac = prepared.dpx_tune_frac
-    dpy_tune_frac = prepared.dpy_tune_frac
+    validate_input(orig_data)
+    data = orig_data.copy(deep=True)
+    for column in ("var_x", "var_y"):
+        if column not in data:
+            data[column] = 1.0
+    with contextlib.suppress(AttributeError, TypeError, ValueError):
+        data["name"] = data["name"].astype("category")
 
-    data = prepared.data.copy(deep=True)
+    lattice_names = [str(name) for name in model.twiss_elements.index]
+    marker_name = resolve_name(config.ac_dipole_marker, lattice_names)
+    data = normalise_measurement_names(data, lattice_names)
+
     tws = tws.copy(deep=True)
     tws.index = tws.index.astype(str).str.upper()
-    tws_bpm = tws.reindex(prepared.lattice_bpm_order)
+    measured_bpm_names = [str(name) for name in data["name"].unique()]
+    available_bpm_names = [name for name in measured_bpm_names if name in set(tws.index)]
+    selection = select_ac_dipole_bpms(
+        model.twiss_elements,
+        marker_name,
+        available_bpm_names,
+        bpm_upstream=config.bpm_upstream,
+        bpm_downstream=config.bpm_downstream,
+    )
+    LOGGER.info(
+        "Reconstructing AC-dipole kick at %s using upstream BPM %s and downstream BPM %s",
+        marker_name,
+        selection.upstream,
+        selection.downstream,
+    )
+
+    data = data[data["name"].isin(available_bpm_names)].copy(deep=True)
+    lattice_bpm_order = [name for name in lattice_names if name in set(available_bpm_names)]
+    dpx_tune_frac = _normalise_supplied_tune("dpx", float(config.driven_tunes[0]))
+    dpy_tune_frac = _normalise_supplied_tune("dpy", float(config.driven_tunes[1]))
+
+    tws_bpm = tws.reindex(lattice_bpm_order)
     coupling = model_coupling(tws_bpm)
     tws_bpm[coupling.columns] = coupling
     if resolved_optics is not None:
@@ -824,7 +729,15 @@ def reconstruct_from_prepared(
     data = reference.subtract(data)
 
     bpm_order = [str(name) for name in tws_bpm.index]
-    upstream_side, downstream_side = _fit_sides(data, tws_bpm, prepared, reference, bpm_order)
+    upstream_side, downstream_side = _fit_sides(
+        data,
+        tws_bpm,
+        selection=selection,
+        n_bpm=config.n_bpm,
+        model=model,
+        reference=reference,
+        bpm_order=bpm_order,
+    )
 
     summary = _merge_bpm_results(
         upstream_side.frame,
@@ -872,7 +785,7 @@ def reconstruct_from_prepared(
                 side.frame,
                 side.bpm,
                 bpm_state,
-                reject=prepared.reject_inconsistent_state,
+                reject=config.reject_inconsistent_state,
             )
         )
         cleaned_bpm_states[side.label] = bpm_state
@@ -947,77 +860,4 @@ def reconstruct_from_prepared(
     return result_out
 
 
-def _calculate_ac_dipole_momentum(
-    orig_data: pd.DataFrame,
-    tws: pd.DataFrame,
-    *,
-    ac_dipole_marker: str,
-    model: ACDipoleMadDriver,
-    dpx_tune: float,
-    dpy_tune: float,
-    bpm_upstream: str | None = None,
-    bpm_downstream: str | None = None,
-    reject_inconsistent_state: bool = True,
-    n_bpm: NBpmEstimate = DEFAULT_N_BPM,
-    reference: OrbitReference,
-    resolved_optics: ResolvedOptics | None = None,
-) -> tfs.TfsDataFrame:
-    """Reconstruct AC-dipole kicks and constrained BPM momenta in one pass.
-
-    Thin wrapper that runs :func:`prepare_ac_dipole_inputs` once and then
-    :func:`reconstruct_from_prepared`. Use those two directly when the same
-    measurement data must be reconstructed repeatedly for different model
-    twisses (see :class:`tmom_recon.reconstruction.ACDipolePzGenerator`).
-
-    Args:
-        orig_data: Turn-by-turn BPM measurement DataFrame with columns
-            ``name, turn, x, y`` and optionally ``var_x, var_y``.
-        tws: Model Twiss DataFrame indexed by element name with optics columns
-            and tune headers ``q1`` / ``q2``.
-        ac_dipole_marker: Lattice element name at which the kick is modelled.
-        model: MAD-NG driver used for state transport and Jacobian computation.
-        dpx_tune: Horizontal driven tune (integer or fractional; fractional part
-            is used and folded into ``(0, 0.5)``).
-        dpy_tune: Vertical driven tune.
-        bpm_upstream: Optional explicit upstream BPM name. Closest upstream BPM
-            is selected automatically when omitted.
-        bpm_downstream: Optional explicit downstream BPM name.
-        reject_inconsistent_state: See :func:`prepare_ac_dipole_inputs`.
-        n_bpm: See :class:`PreparedACDInputs`.
-        reference: Measured orbit-zero reconstruction frame.
-        resolved_optics: Optional resolved optics from
-            :func:`tmom_recon.optics.resolve_optics`. When provided, its optics,
-            uncertainty and variance columns (and tune headers) override the
-            model values for BPM-pair selection and the initial ``px``/``py``
-            estimate.
-
-    Returns:
-        A :class:`tfs.TfsDataFrame` with four long-form state row groups:
-        upstream BPM, marker before, marker after, and downstream BPM.
-        The wide per-turn summary is stored in ``attrs["summary"]``.
-    """
-    prepared = prepare_ac_dipole_inputs(
-        orig_data,
-        tws,
-        ac_dipole_marker=ac_dipole_marker,
-        model=model,
-        dpx_tune=dpx_tune,
-        dpy_tune=dpy_tune,
-        bpm_upstream=bpm_upstream,
-        bpm_downstream=bpm_downstream,
-        reject_inconsistent_state=reject_inconsistent_state,
-        n_bpm=n_bpm,
-    )
-    return reconstruct_from_prepared(
-        prepared,
-        tws,
-        reference=reference,
-        resolved_optics=resolved_optics,
-    )
-
-
-__all__ = [
-    "PreparedACDInputs",
-    "prepare_ac_dipole_inputs",
-    "reconstruct_from_prepared",
-]
+__all__ = ["reconstruct_ac_dipole"]

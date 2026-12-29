@@ -190,36 +190,6 @@ def _get_tune(tws: pd.DataFrame, key: str) -> float:
     raise KeyError(f"Twiss table is missing tune {key!r}")
 
 
-@dataclass(frozen=True)
-class LoadedMeasurement:
-    """A measurement directory loaded into a lowercase-renamed twiss.
-
-    Caching this lets :func:`resolve_optics` be re-run for many model twisses
-    without re-reading the (unchanging) omc3 measurement from disk each time.
-
-    Attributes:
-        tws: The lowercase-renamed measurement twiss.
-        dispersion_found: Whether measured dispersion columns were present.
-    """
-
-    tws: pd.DataFrame
-    dispersion_found: bool
-
-
-def load_measurement(
-    measurement_dir: str | Path,
-    *,
-    reverse_meas_tws: bool = False,
-    bpm_names: Collection[str] | None = None,
-    beta_from: Literal["amplitude", "phase"] = "amplitude",
-) -> LoadedMeasurement:
-    """Load an omc3 measurement directory into a cacheable :class:`LoadedMeasurement`."""
-    tws, dispersion_found = load_measurement_twiss(
-        measurement_dir, reverse_meas_tws=reverse_meas_tws, bpm_names=bpm_names, beta_from=beta_from
-    )
-    return LoadedMeasurement(tws=tws, dispersion_found=dispersion_found)
-
-
 def load_measurement_twiss(
     measurement_dir: str | Path,
     *,
@@ -391,7 +361,6 @@ def resolve_optics(
     optics: OpticsInput = OpticsInput(),
     model_errors: ModelOpticsErrors | None = None,
     bpm_names: Collection[str] | None = None,
-    measured: LoadedMeasurement | None = None,
     dpp: float = 0.0,
 ) -> ResolvedOptics:
     """Build the resolved twiss used by the momentum reconstruction pipeline.
@@ -404,9 +373,6 @@ def resolve_optics(
         optics: Explicit source selection for model and measured optics.
         model_errors: Rough uncertainties for model-sourced categories.
         bpm_names: Optional BPM subset to restrict the twiss to.
-        measured: Pre-loaded measurement (see :func:`load_measurement`). When
-            given, it is used instead of reading *measurement_dir* from disk,
-            so repeated resolves for different model twisses avoid the reload.
         dpp: The dp/p of *pt*. MAD-NG's ``betx``/``bety`` carry a factor
             ``1 + dp/p`` (they are the betas of ``x' = px/(1+dp/p)``), while the
             reconstruction works with the canonical ``px``; the model betas are
@@ -423,10 +389,7 @@ def resolve_optics(
     optics_tws = _canonical_model_betas(optics_tws, dpp)
     measured_tws = None
     measurement_dispersion_found = False
-    if measured is not None:
-        measured_tws = measured.tws
-        measurement_dispersion_found = measured.dispersion_found
-    elif optics.measurement_dir is not None:
+    if optics.measurement_dir is not None:
         measured_tws, measurement_dispersion_found = load_measurement_twiss(
             optics.measurement_dir,
             reverse_meas_tws=optics.reverse_measurement_order,

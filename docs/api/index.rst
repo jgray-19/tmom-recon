@@ -12,9 +12,6 @@ Public entry points
    tmom_recon.reconstruction.calculate_pz
    tmom_recon.reconstruction.calculate_acd_pz
    tmom_recon.kicker.core.calculate_kicker_pz
-   tmom_recon.reconstruction.PzGenerator
-   tmom_recon.reconstruction.ACDipolePzGenerator
-   tmom_recon.kicker.core.KickerPzGenerator
    tmom_recon.model.ModelDetails
    tmom_recon.acd.integration.ACDipoleConfig
    tmom_recon.kicker.core.KickerConfig

@@ -46,18 +46,3 @@ def normalise_measurement_names(data: pd.DataFrame, tws_names: list[str]) -> pd.
     raw_name_map = {str(name): resolve_name(str(name), tws_names) for name in data["name"].unique()}
     data["name"] = data["name"].astype(str).map(raw_name_map)
     return data
-
-
-def normalise_twiss_index(tws: pd.DataFrame, lattice_names: list[str]) -> pd.DataFrame:
-    """Re-index a Twiss DataFrame using canonical lattice names.
-
-    Args:
-        tws: Twiss DataFrame whose index may use non-canonical casing.
-        lattice_names: Canonical lattice element names.
-
-    Returns:
-        A copy of *tws* with its index replaced by canonical names.
-    """
-    normalised = tws.copy(deep=True)
-    normalised.index = [resolve_name(str(n), lattice_names) for n in normalised.index]
-    return normalised

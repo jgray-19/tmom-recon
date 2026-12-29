@@ -32,19 +32,6 @@ LOGGER = logging.getLogger(__name__)
 DEGENERACY_BAND = 0.05
 
 
-def phase_advance_difference(
-    mu_from: npt.ArrayLike | float, mu_to: npt.ArrayLike | float, tune: float
-) -> np.ndarray:
-    """Return the forward phase advance from ``mu_from`` to ``mu_to`` in turns.
-
-    Accumulated around the ring, so the closing step from the last BPM back to the
-    first is just another phase advance (its value is ``tune`` minus the spanned
-    phase). For BPMs within one oscillation the result is ``< 1`` turn, i.e. the
-    natural mod-1 phase advance.
-    """
-    return (np.asarray(mu_to, dtype=float) - np.asarray(mu_from, dtype=float)) % tune
-
-
 def _accumulate_phase_matrix(
     cumulative: np.ndarray, total: float, index: pd.Index, *, forward: bool
 ) -> pd.DataFrame:

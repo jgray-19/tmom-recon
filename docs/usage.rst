@@ -6,22 +6,17 @@ Entry points
 
 .. list-table::
    :header-rows: 1
-   :widths: 28 28 44
+   :widths: 40 60
 
-   * - One-shot function
-     - Repeated-call generator
+   * - Function
      - Reconstructs
    * - :func:`~tmom_recon.reconstruction.calculate_pz`
-     - :class:`~tmom_recon.reconstruction.PzGenerator`
      - All-BPM transverse and dispersive momenta
    * - :func:`~tmom_recon.reconstruction.calculate_acd_pz`
-     - :class:`~tmom_recon.reconstruction.ACDipolePzGenerator`
      - AC-dipole kick and adjacent BPM states
    * - :func:`~tmom_recon.kicker.core.calculate_kicker_pz`
-     - :class:`~tmom_recon.kicker.core.KickerPzGenerator`
      - Single-turn kicker kick
    * - :func:`~tmom_recon.physics.pt_calculation.estimate_closed_orbit_pt`
-     -
      - Momentum offset ``pt`` from a closed orbit
 
 Orbit inputs
@@ -51,10 +46,6 @@ mode because subtraction is identical in both modes.
 
 Use ``OpticsInput`` to select measured optics categories. Categories default to
 the generated model; requested measurement categories never silently fall back.
-
-``PzGenerator.build``, ``ACDipolePzGenerator.build``, and
-``KickerPzGenerator.build`` freeze the measured zero orbit and mode. A strength
-update refreshes the generated zero-momentum reference as well as active optics.
 
 See :doc:`closed_orbit_handling` for migration guidance, including the required
 changes in ``psb_md`` and ``sgd-magnet-tuner``.

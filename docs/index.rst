@@ -10,21 +10,21 @@ Momentum reconstruction from turn-by-turn BPM data.
       :link: usage
       :link-type: doc
 
-      ``calculate_pz`` and ``PzGenerator``: transverse and dispersive
+      ``calculate_pz``: transverse and dispersive
       momenta from every BPM pair.
 
    .. grid-item-card:: AC-dipole reconstruction
       :link: api/acd
       :link-type: doc
 
-      ``calculate_acd_pz`` and ``ACDipolePzGenerator``: driven kick and
+      ``calculate_acd_pz``: driven kick and
       adjacent BPM states around an AC dipole.
 
    .. grid-item-card:: Kicker reconstruction
       :link: api/kicker
       :link-type: doc
 
-      ``calculate_kicker_pz`` and ``KickerPzGenerator``: single-turn kick
+      ``calculate_kicker_pz``: single-turn kick
       from the undisturbed pre-kick window.
 
    .. grid-item-card:: Closed-orbit handling

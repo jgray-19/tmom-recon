@@ -16,14 +16,11 @@ from tmom_recon import (
 
 PUBLIC_API = {
     "ACDipoleConfig",
-    "ACDipolePzGenerator",
     "Kick",
     "KickerConfig",
-    "KickerPzGenerator",
     "ModelDetails",
     "ModelOpticsErrors",
     "OpticsInput",
-    "PzGenerator",
     "ResolvedOptics",
     "build_twiss_from_measurements",
     "calculate_acd_pz",

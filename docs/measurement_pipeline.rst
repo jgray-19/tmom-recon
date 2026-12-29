@@ -69,8 +69,6 @@ every function that takes it.
        ``nan_variance_patterns``
    * - :func:`~tmom_recon.measurements.variances.assign_uniform_variances`
      - One value (default ``1e-8`` m²) for all coordinates; ``bad_bpms`` get ``inf``
-   * - :func:`~tmom_recon.measurements.noise.apply_bpm_noise`
-     - Gaussian noise on ``x``/``y`` with the table variances (simulated data)
 
 AC-dipole data
 --------------

@@ -120,30 +120,3 @@ def assign_bpm_variances(
         df = df.reset_index()
 
     return df
-
-
-def apply_bpm_noise(
-    df: pd.DataFrame,
-    rng: np.random.Generator,
-    accelerator_type: str,
-    bad_bpms: list[str] | None = None,
-    noise_file: Path | None = None,
-) -> pd.DataFrame:
-    """Apply BPM-dependent Gaussian noise to `x` and `y` and assign matching variances."""
-    df = assign_bpm_variances(
-        df,
-        accelerator_type=accelerator_type,
-        bad_bpms=bad_bpms,
-        noise_file=noise_file,
-    )
-    std_x = np.sqrt(df["var_x"].to_numpy(dtype=float))
-    std_y = np.sqrt(df["var_y"].to_numpy(dtype=float))
-    noise_x = np.zeros_like(std_x)
-    noise_y = np.zeros_like(std_y)
-    finite_x = np.isfinite(std_x)
-    finite_y = np.isfinite(std_y)
-    noise_x[finite_x] = rng.normal(0.0, std_x[finite_x])
-    noise_y[finite_y] = rng.normal(0.0, std_y[finite_y])
-    df["x"] += noise_x
-    df["y"] += noise_y
-    return df
