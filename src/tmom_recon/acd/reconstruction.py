@@ -513,6 +513,17 @@ class ACDipoleStateConsistencyError(ValueError):
         self.tolerance = tolerance
         self.records: list[dict[str, object]] = []
 
+    def __reduce__(self) -> tuple:
+        """Pickled by its arguments: the message alone cannot rebuild it in another process."""
+        arguments = (
+            self.bpm_name,
+            self.coord,
+            self.max_residual,
+            self.state_amplitude,
+            self.tolerance,
+        )
+        return type(self), arguments, {"records": self.records}
+
 
 def _check_bpm_state_consistency(
     frame: pd.DataFrame,

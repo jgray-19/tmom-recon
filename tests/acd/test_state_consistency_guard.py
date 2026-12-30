@@ -16,6 +16,8 @@ worse than 10% of the driven signal.
 
 from __future__ import annotations
 
+import pickle
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -74,6 +76,16 @@ class TestRejects:
         state = _state(7.145e-4)
         with pytest.raises(ValueError):
             _check_bpm_state_consistency(_frame(state, x_error=1.5e-4), BPM, state)
+
+    def test_survives_a_worker_process(self) -> None:
+        """A pool pickles the rejection; unpicklable, it broke the pool and hid the message."""
+        state = _state(7.145e-4)
+        with pytest.raises(ACDipoleStateConsistencyError) as excinfo:
+            _check_bpm_state_consistency(_frame(state, x_error=1.5e-4), BPM, state)
+        error = pickle.loads(pickle.dumps(excinfo.value))
+        assert type(error) is ACDipoleStateConsistencyError
+        assert str(error) == str(excinfo.value)
+        assert error.records == excinfo.value.records
 
     def test_carries_the_numbers_a_caller_needs_to_report(self) -> None:
         state = _state(7.145e-4)
