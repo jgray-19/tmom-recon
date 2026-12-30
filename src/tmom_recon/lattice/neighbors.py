@@ -56,10 +56,10 @@ def prepare_neighbor_views(
     )
     bpm_index = {bpm: idx for idx, bpm in enumerate(bpm_list)}
 
-    data_p = data.join(prev_x_df, on="name", rsuffix="_px")
-    data_p = data_p.join(prev_y_df, on="name", rsuffix="_py")
-    data_n = data.join(next_x_df, on="name", rsuffix="_nx")
-    data_n = data_n.join(next_y_df, on="name", rsuffix="_ny")
+    data_p = data.join(prev_x_df, on="name", suffixes=("", "_px"))
+    data_p = data_p.join(prev_y_df, on="name", suffixes=("", "_py"))
+    data_n = data.join(next_x_df, on="name", suffixes=("", "_nx"))
+    data_n = data_n.join(next_y_df, on="name", suffixes=("", "_ny"))
 
     data_p = attach_lattice_columns(data_p, maps)
     data_n = attach_lattice_columns(data_n, maps)

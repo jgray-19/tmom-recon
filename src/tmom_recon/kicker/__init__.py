@@ -3,7 +3,6 @@
 from .core import (
     Kick,
     KickerConfig,
-    KickerPzGenerator,
     calculate_kicker_pz,
     find_kick,
     reconstruct_kick,
@@ -12,7 +11,6 @@ from .core import (
 __all__ = [
     "Kick",
     "KickerConfig",
-    "KickerPzGenerator",
     "calculate_kicker_pz",
     "find_kick",
     "reconstruct_kick",

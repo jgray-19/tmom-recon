@@ -26,11 +26,26 @@ jobs:
             markers: >-
               not slow or
               (slow and not lhc and not psb)
+            workers: 0
 
-          # Slow LHC integration tests.
-          - shard: lhc
-            markers: >-
-              slow and lhc
+          # Slow LHC integration tests, split by file to run side by side.
+          - shard: lhc-nominal
+            markers: slow and lhc
+            paths: tests/contracts/test_lhcb1_reconstruction.py
+            workers: 2
+
+          - shard: lhc-crossing
+            markers: slow and lhc
+            paths: tests/contracts/test_lhcb1_crossing_reconstruction.py
+            workers: 2
+
+          # Every other slow LHC test, so new files are picked up.
+          - shard: lhc-other
+            markers: slow and lhc
+            paths: >-
+              --ignore=tests/contracts/test_lhcb1_reconstruction.py
+              --ignore=tests/contracts/test_lhcb1_crossing_reconstruction.py
+            workers: 2
 
           # Slow PSB integration tests.
           # Exclude LHC explicitly so a mistakenly dual-marked test
@@ -38,12 +53,14 @@ jobs:
           - shard: psb
             markers: >-
               slow and psb and not lhc
+            workers: 0
 
     permissions:
       contents: write
 
     env:
       python-version: "3.13"
+      OMP_NUM_THREADS: 2
 
     steps:
       - uses: actions/checkout@v5
@@ -56,23 +73,15 @@ jobs:
           python-version: ${{ env.python-version }}
           enable-cache: true
           activate-environment: true
-          cache-dependency-glob: "pyproject.toml"
+          cache-dependency-glob: "uv.lock"
 
-      - name: Ensure pip, setuptools and wheel
-        run: uv pip install --upgrade pip setuptools wheel
-
-      # pymadng-utils and xtrack-tools are not on PyPI. Their git URLs live here, not in
-      # [tool.uv.sources]: downstream repos (accelmo) install tmom-recon as a path
-      # dependency, and uv would then see two URLs for pymadng-utils and refuse to resolve.
       - name: Install package
-        run: >-
-          uv pip install '.[test]'
-          'pymadng-utils @ git+https://github.com/jgray-19/pymadng-utils.git'
-          'xtrack-tools @ git+https://github.com/jgray-19/xtrack_tools.git'
+        run: uv sync --frozen --extra test
 
       - name: Run ${{ matrix.shard }} tests
         run: |
-          pytest \
+          pytest ${{ matrix.paths }} \
+            -n ${{ matrix.workers }} \
             -m "${{ matrix.markers }}" \
             --cov \
             --cov-branch \

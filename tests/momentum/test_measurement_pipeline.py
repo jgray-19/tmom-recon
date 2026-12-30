@@ -1,16 +1,19 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import tfs
+from pymadng_utils.accelerators import LHC
+from pymadng_utils.mad import AcceleratorMadInterface
 
-from tmom_recon import OpticsInput
+from tmom_recon import OpticsInput, build_twiss_from_measurements
 from tmom_recon.optics import resolve_optics
 
-if TYPE_CHECKING:
-    from pathlib import Path
+SEQUENCES = Path(__file__).parents[1] / "data" / "sequences"
+#: Largest difference between the two twisses, over the largest value of the column.
+RTOL_TWISS = 1e-7
 
 
 def _write_measurement_file(
@@ -307,3 +310,52 @@ def test_resolve_optics_pairs_measured_beta_with_model_alpha(tmp_path: Path) -> 
     # Errors follow their own category: measured for beta, synthesised for alpha.
     assert np.allclose(tws["sqrt_betax_err"].to_numpy(), 0.1 / (2.0 * np.sqrt([11.0, 12.0, 13.0])))
     assert np.allclose(tws["alfax_err"].to_numpy(), 0.01)
+
+
+def _beam2_twiss(name: str, seq_dir: int) -> pd.DataFrame:
+    """Twiss at the BPMs of one of the two sequences of the same beam-2 optics."""
+    accelerator = LHC(beam=2, sequence_file=SEQUENCES / name, energy=6800, seq_dir=seq_dir)
+    interface = AcceleratorMadInterface(accelerator)
+    interface.observe()
+    return interface.run_twiss(coupling=True, chrom=True)
+
+
+def _write_measurement(measurement_dir: Path, twiss: pd.DataFrame) -> None:
+    """Write ``twiss`` as an OMC3 measurement folder."""
+    names = list(twiss.index)
+    s = twiss["s"].to_numpy()
+    headers = {"Q1": twiss.headers["q1"] % 1, "Q2": twiss.headers["q2"] % 1}
+    for plane, mode, mu in (("x", "11", "mu1"), ("y", "22", "mu2")):
+        upper = plane.upper()
+        advance = (np.roll(twiss[mu].to_numpy(), -1) - twiss[mu].to_numpy()) % 1
+        tables = {
+            "beta_amplitude": {f"BET{upper}": f"beta{mode}", f"ALF{upper}": f"alfa{mode}"},
+            "orbit": {upper: plane},
+            "dispersion": {f"D{upper}": f"d{plane}", f"DP{upper}": f"dp{plane}"},
+        }
+        for stem, columns in tables.items():
+            data = {"NAME": names, "S": s}
+            data |= {column: twiss[source].to_numpy() for column, source in columns.items()}
+            _write_measurement_file(measurement_dir / f"{stem}_{plane}.tfs", data, headers)
+        phase = {"NAME": names, "NAME2": names[1:] + names[:1], f"PHASE{upper}": advance}
+        phase[f"ERRPHASE{upper}"] = np.full(len(names), 1e-3)
+        _write_measurement_file(measurement_dir / f"phase_{plane}.tfs", phase, headers)
+
+
+def test_reversed_measurement_matches_the_twiss_of_the_reversed_beam(tmp_path: Path) -> None:
+    """Reversing a beam-4 measurement must give the optics of the beam-2 sequence."""
+    beam2 = _beam2_twiss("lhcb2_b2_crossing.seq", -1)
+    beam4 = _beam2_twiss("lhcb2_b4_crossing.seq", 1)
+    _write_measurement(tmp_path, beam4)
+    reverse, _ = build_twiss_from_measurements(tmp_path, reverse_bpm_order=True)
+    assert sorted(reverse.index) == sorted(beam2.index)
+    beam2 = beam2.loc[reverse.index]
+    columns = {"BETX": "beta11", "BETY": "beta22", "ALFX": "alfa11", "ALFY": "alfa22"}
+    columns |= {"X": "x", "Y": "y", "DX": "dx", "DPX": "dpx", "DY": "dy", "DPY": "dpy"}
+    for column, source in columns.items():
+        expected = beam2[source].to_numpy()
+        scale = np.abs(expected).max()
+        assert scale > 0, column
+        np.testing.assert_allclose(
+            reverse[column], expected, rtol=0, atol=RTOL_TWISS * scale, err_msg=column
+        )

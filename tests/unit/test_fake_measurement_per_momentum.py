@@ -3,13 +3,14 @@
 omc3 computes phase from *every* input file unless ``analyse_dpp`` is set
 (``omc3.optics_measurements.phase``: ``dpp_value = meas_input.analyse_dpp`` and,
 when that is ``None``, a joined frame over all files). Feeding one optics run
-the -1e-3, 0 and +1e-3 acquisitions together therefore produces a single phase
+the -1e-3, 0 and +1e-3 acquisitions therefore produces a single phase
 that belongs to no momentum, and reusing it at +/-1e-3 is a systematic the
 reconstruction cannot see.
 
 ``psb_md.acd_workflow`` avoids this by running phase analysis once per orbit
-group against a model built at that group's ``dpp``, and copying the combined
-run's dispersion in afterwards. These tests pin the fixture to that shape.
+group against a model built at that group's ``dpp``. Dispersion is the slope of
+the closed orbit against ``pt``, copied into every group. These tests pin the
+fixture to that shape.
 """
 
 from __future__ import annotations
@@ -18,39 +19,45 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import tfs
 
 from tests.support import fake_measurement
 from tests.support.fake_measurement import (
-    DISPERSION_MEASUREMENT_FILES,
     Acquisition,
     run_fake_measurement,
 )
 
 PTS = (-1e-3, 0.0, 1e-3)
+BPMS = ("BPM1", "BPM2")
+DX, DPX, DY, DPY = (-2.9, 0.8), (0.8, -0.3), (1.5, 0.2), (-0.4, 0.6)
+SECOND_ORDER = 3.0
 
 
 def _frame() -> pd.DataFrame:
-    rows = [
-        {"name": name, "turn": turn, "x": 0.0, "y": 0.0}
-        for name in ("BPM1", "BPM2")
-        for turn in range(4)
-    ]
+    rows = [{"name": name, "turn": turn, "x": 0.0, "y": 0.0} for name in BPMS for turn in range(4)]
     return pd.DataFrame(rows)
+
+
+def _closed_orbit(pt: float) -> pd.DataFrame:
+    """Dispersive orbit with a second-order term, which a symmetric scan must cancel."""
+    columns = {"x": DX, "px": DPX, "y": DY, "py": DPY}
+    table = {
+        column: [d * pt + SECOND_ORDER * pt**2 for d in slopes]
+        for column, slopes in columns.items()
+    }
+    return pd.DataFrame({"s": [1.0, 2.0], **table}, index=pd.Index(BPMS, name="name"))
 
 
 @pytest.fixture()
 def calls(monkeypatch, tmp_path) -> list[dict]:
-    """Record every hole_in_one call and fake the files optics would write."""
+    """Record every hole_in_one call and fake the lin files harpy would write."""
     recorded: list[dict] = []
 
     def fake_entrypoint(**kwargs):
         recorded.append(kwargs)
         outputdir = Path(kwargs["outputdir"])
         outputdir.mkdir(parents=True, exist_ok=True)
-        if kwargs.get("optics"):
-            for filename in DISPERSION_MEASUREMENT_FILES:
-                (outputdir / filename).write_text(str(kwargs["model_dir"]))
-        else:
+        if not kwargs.get("optics"):
             for file in kwargs["files"]:
                 (outputdir / Path(file.meta["file"]).name).write_text("lin")
 
@@ -67,6 +74,7 @@ def acquisitions(tmp_path) -> list[Acquisition]:
         built.append(
             Acquisition(
                 data=_frame(),
+                closed_orbit=_closed_orbit(pt),
                 pt=pt,
                 model_dir=model_dir,
                 natural_tunes=(0.17 + pt, 0.225 + pt),
@@ -89,12 +97,11 @@ def test_every_momentum_gets_its_own_optics_run(calls, acquisitions, tmp_path):
     assert len(single_file) == 2 * len(PTS)
 
 
-def test_the_only_pooled_run_is_the_combined_one(calls, acquisitions, tmp_path):
-    """Dispersion needs the momentum spread; nothing else may see it."""
+def test_no_run_pools_momenta(calls, acquisitions, tmp_path):
+    """Phase from several momenta in one run belongs to none of them."""
     run_fake_measurement(acquisitions, output_dir=tmp_path / "out")
 
-    pooled = [call for call in _optics_calls(calls) if len(call["files"]) > 1]
-    assert [Path(call["outputdir"]).name for call in pooled] == ["combined", "combined"]
+    assert all(len(call["files"]) == 1 for call in calls)
 
 
 def test_each_momentum_uses_its_own_model(calls, acquisitions, tmp_path):
@@ -116,18 +123,21 @@ def test_harpy_follows_the_acquisition_tunes(calls, acquisitions, tmp_path):
     assert {tuple(call["tunes"][:2]) for call in harpy} == {(0.16, 0.24)}
 
 
-def test_results_are_keyed_by_momentum_with_combined_dispersion(calls, acquisitions, tmp_path):
-    """Each directory pairs its own phase with the shared dispersion."""
+def test_results_are_keyed_by_momentum_with_closed_orbit_dispersion(calls, acquisitions, tmp_path):
+    """Each directory pairs its own phase with the dispersion fitted from the orbits."""
     results = run_fake_measurement(acquisitions, output_dir=tmp_path / "out")
 
     assert set(results) == {"acd", "all"}
-    for workflow, per_momentum in results.items():
+    expected = {
+        "dispersion_x.tfs": {"DX": DX, "DPX": DPX},
+        "dispersion_y.tfs": {"DY": DY, "DPY": DPY},
+    }
+    for per_momentum in results.values():
         assert set(per_momentum) == set(PTS)
         assert len(set(per_momentum.values())) == len(PTS)
-        combined_model = str(
-            min(acquisitions, key=lambda acquisition: abs(acquisition.pt)).model_dir
-        )
         for directory in per_momentum.values():
-            for filename in DISPERSION_MEASUREMENT_FILES:
-                # Copied from the combined run, not measured single-momentum.
-                assert (directory / filename).read_text() == combined_model, workflow
+            for filename, columns in expected.items():
+                table = tfs.read(directory / filename, index="NAME")
+                assert list(table.index) == list(BPMS)
+                for column, slopes in columns.items():
+                    assert table[column].to_numpy() == pytest.approx(slopes, rel=1e-9)

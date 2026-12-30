@@ -51,13 +51,12 @@ import pandas as pd
 from tmom_recon.data.checks import validate_input
 from tmom_recon.data.config import FILE_COLUMNS
 from tmom_recon.lattice.transport import kick_response_from_twiss
-from tmom_recon.model import ModelDetails, ResolvedModel, resolve_model_details
+from tmom_recon.model import ModelDetails, resolve_model_details
+from tmom_recon.orbit_reference import build_orbit_reference
 
 LOGGER = logging.getLogger(__name__)
 
 if TYPE_CHECKING:  # pragma: no cover - typing helpers only
-    from collections.abc import Mapping
-
     from tmom_recon.acd.madng_driver import ACDipoleMadDriver
     from tmom_recon.orbit_reference import OrbitReference
 
@@ -387,8 +386,6 @@ def calculate_kicker_pz(
     """
     kicker = _kicker_name(model_details, config)
     model = resolve_model_details(model_details, observed_elements=kicker)
-    from tmom_recon.orbit_reference import build_orbit_reference
-
     reference = build_orbit_reference(
         closed_orbit_at_zero,
         orbit_mode,
@@ -405,99 +402,9 @@ def calculate_kicker_pz(
     )
 
 
-class KickerPzGenerator:
-    """Repeated kick reconstruction for fixed BPM data and frame.
-
-    The MAD-NG model is generated once and kept, so :meth:`update` only pays
-    for a new twiss and the small least-squares solve.
-    """
-
-    def __init__(
-        self,
-        *,
-        data: pd.DataFrame,
-        resolved_model: ResolvedModel,
-        kicker: str,
-        closed_orbit_at_zero: pd.DataFrame,
-        orbit_mode: str,
-        n_turns_free: int,
-    ) -> None:
-        self._data = data.copy(deep=True)
-        self._resolved_model = resolved_model
-        self._kicker = kicker
-        self._closed_orbit_at_zero = closed_orbit_at_zero.copy(deep=True)
-        self._orbit_mode = orbit_mode
-        self._zero_tws = resolved_model.zero_tws
-        self._n_turns_free = n_turns_free
-        self._tws = resolved_model.tws
-        self._closed_orbit = model_closed_orbit(resolved_model.model, self._tws)
-        self.latest: pd.DataFrame | None = None
-
-    @classmethod
-    def build(
-        cls,
-        *,
-        data: pd.DataFrame,
-        model_details: ModelDetails,
-        config: KickerConfig,
-        closed_orbit_at_zero: pd.DataFrame,
-        orbit_mode: str,
-    ) -> KickerPzGenerator:
-        validate_input(data)
-        kicker = _kicker_name(model_details, config)
-        return cls(
-            data=data,
-            resolved_model=resolve_model_details(model_details, observed_elements=kicker),
-            kicker=kicker,
-            closed_orbit_at_zero=closed_orbit_at_zero,
-            orbit_mode=orbit_mode,
-            n_turns_free=config.n_turns_free,
-        )
-
-    @property
-    def model(self):
-        """The MAD-NG driver used to generate the optics (mutate magnets here)."""
-        return self._resolved_model.model
-
-    def update(
-        self,
-        *,
-        magnet_strengths: Mapping[str, float] | None = None,
-        pt: float | None = None,
-    ) -> pd.DataFrame:
-        """Recompute the kick, optionally from a mutated model."""
-        if pt is not None:
-            self.model.pt = float(pt)
-        if magnet_strengths is not None:
-            self.model.apply_strengths(magnet_strengths)
-        if magnet_strengths is not None:
-            self._zero_tws = self.model.run_twiss(observe=1, coupling=True, chrom=True, deltap=0.0)
-        if magnet_strengths is not None or pt is not None:
-            self._tws = self.model.run_twiss(observe=1, coupling=True, chrom=True, pt=self.model.pt)
-            self._closed_orbit = model_closed_orbit(self.model, self._tws)
-        from tmom_recon.orbit_reference import build_orbit_reference
-
-        reference = build_orbit_reference(
-            self._closed_orbit_at_zero,
-            self._orbit_mode,
-            self._zero_tws,
-            [str(name) for name in self._data["name"].unique()],
-        )
-        self.latest = reconstruct_kick(
-            self._data,
-            reference=reference,
-            twiss=self._tws,
-            kicker=self._kicker,
-            closed_orbit=self._closed_orbit,
-            n_turns_free=self._n_turns_free,
-        )
-        return self.latest
-
-
 __all__ = [
     "Kick",
     "KickerConfig",
-    "KickerPzGenerator",
     "calculate_kicker_pz",
     "find_kick",
     "first_pass",

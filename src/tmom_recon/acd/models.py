@@ -44,6 +44,9 @@ class ACDipoleSide:
             transport, marker to BPM, uses ``-direction``.
         bpm: Name of the BPM on this side.
         frame: Reconstructed-momentum DataFrame of that BPM.
+        state_jacobian: ``d(x, px, y, py) / d reading`` at the BPM per
+            ``(bpm, plane, turn offset)``, shape ``(4, n_rows)``.
+        reading_variances: Mean reading variance per ``(bpm, plane)``.
     """
 
     label: str
@@ -51,6 +54,8 @@ class ACDipoleSide:
     direction: int
     bpm: str
     frame: pd.DataFrame
+    state_jacobian: dict[tuple[str, str, int], np.ndarray]
+    reading_variances: dict[tuple[str, str], float]
 
     @property
     def bpm_row_type(self) -> str:

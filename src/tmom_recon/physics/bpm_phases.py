@@ -32,19 +32,6 @@ LOGGER = logging.getLogger(__name__)
 DEGENERACY_BAND = 0.05
 
 
-def phase_advance_difference(
-    mu_from: npt.ArrayLike | float, mu_to: npt.ArrayLike | float, tune: float
-) -> np.ndarray:
-    """Return the forward phase advance from ``mu_from`` to ``mu_to`` in turns.
-
-    Accumulated around the ring, so the closing step from the last BPM back to the
-    first is just another phase advance (its value is ``tune`` minus the spanned
-    phase). For BPMs within one oscillation the result is ``< 1`` turn, i.e. the
-    natural mod-1 phase advance.
-    """
-    return (np.asarray(mu_to, dtype=float) - np.asarray(mu_from, dtype=float)) % tune
-
-
 def _accumulate_phase_matrix(
     cumulative: np.ndarray, total: float, index: pd.Index, *, forward: bool
 ) -> pd.DataFrame:
@@ -95,6 +82,19 @@ def phase_advance_matrix_from_tws(mu: pd.Series, tune: float, *, forward: bool) 
     prefix sum of the edges, so no edges are reconstructed here.
     """
     return _accumulate_phase_matrix(mu.to_numpy(float), float(tune), mu.index, forward=forward)
+
+
+def ranked_phase_candidates(advance: np.ndarray, target: float = 0.25) -> np.ndarray:
+    """Indices of the non-degenerate *advance* (turns), closest to *target* first.
+
+    Degenerate: within ``DEGENERACY_BAND`` of a multiple of half a turn other than
+    *target*, where ``sin(dphi) -> 0`` and a BPM carries no information on the angle.
+    """
+    advance = np.asarray(advance, dtype=float)
+    distance = np.abs(advance - target)
+    near_half_turn = np.abs(advance - 0.5 * np.round(advance / 0.5)) <= DEGENERACY_BAND
+    usable = np.flatnonzero(~near_half_turn | (distance <= DEGENERACY_BAND))
+    return usable[np.argsort(distance[usable], kind="stable")]
 
 
 def _phase_pair_var_forward(
@@ -182,10 +182,6 @@ def _find_bpm_phase(
     """
     n = len(phase_matrix.index)
 
-    # Multiples of pi (in turns) where sin(dphi) -> 0 and the two-BPM momentum
-    # reconstruction becomes singular; avoided unless no alternative exists.
-    degenerate_points = [p for p in (0.0, 0.5, 1.0) if not np.isclose(p, target)]
-
     idx = np.full(n, -1, dtype=int)
 
     for i in range(n):
@@ -199,14 +195,10 @@ def _find_bpm_phase(
             continue
 
         advance = row[candidates]
-        degenerate = np.zeros(len(candidates), dtype=bool)
-        for point in degenerate_points:
-            degenerate |= np.abs(advance - point) <= DEGENERACY_BAND
-        if not np.all(degenerate):
-            candidates = candidates[~degenerate]
-            advance = advance[~degenerate]
-
-        idx[i] = candidates[np.argmin(np.abs(advance - target))]
+        ranked = ranked_phase_candidates(advance, target)
+        # Degenerate candidates only when nothing else is in range.
+        best = ranked[0] if len(ranked) else np.argmin(np.abs(advance - target))
+        idx[i] = candidates[best]
 
     # Build output DataFrame
     delta = np.full(n, np.nan)
@@ -294,60 +286,4 @@ def next_bpm_to_pi_2(
         mu_var=mu_var,
         total_var=total_var,
         blocked=blocked,
-    )
-
-
-def prev_bpm_to_pi(
-    phase_matrix: pd.DataFrame,
-    *,
-    mu_var: pd.Series | None = None,
-    total_var: float | None = None,
-) -> pd.DataFrame:
-    """
-    Find previous BPM at π phase advance.
-
-    For each BPM_i, finds the previous BPM_j whose backward phase advance
-    (mu_i - mu_j) is closest to π (0.5 turns).
-
-    Returns:
-        DataFrame with columns:
-            - prev_bpm: Name of matched previous BPM
-            - delta: Phase error (turns)
-            - delta_err: Phase error uncertainty (turns), if variance provided
-    """
-    return _find_bpm_phase(
-        phase_matrix,
-        0.5,
-        forward=False,
-        name="prev_bpm",
-        mu_var=mu_var,
-        total_var=total_var,
-    )
-
-
-def next_bpm_to_pi(
-    phase_matrix: pd.DataFrame,
-    *,
-    mu_var: pd.Series | None = None,
-    total_var: float | None = None,
-) -> pd.DataFrame:
-    """
-    Find next BPM at π phase advance.
-
-    For each BPM_i, finds the next BPM_j whose forward phase advance
-    (mu_j - mu_i) is closest to π (0.5 turns).
-
-    Returns:
-        DataFrame with columns:
-            - next_bpm: Name of matched next BPM
-            - delta: Phase error (turns)
-            - delta_err: Phase error uncertainty (turns), if variance provided
-    """
-    return _find_bpm_phase(
-        phase_matrix,
-        0.5,
-        forward=True,
-        name="next_bpm",
-        mu_var=mu_var,
-        total_var=total_var,
     )

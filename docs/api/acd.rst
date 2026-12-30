@@ -65,7 +65,6 @@ Public API
 .. automodule:: tmom_recon.acd
    :members:
    :show-inheritance:
-   :no-index:
 
 Integration Helpers
 -------------------
@@ -73,7 +72,6 @@ Integration Helpers
 .. automodule:: tmom_recon.acd.integration
    :members:
    :show-inheritance:
-   :no-index:
 
 Core Reconstruction
 -------------------
@@ -81,7 +79,6 @@ Core Reconstruction
 .. automodule:: tmom_recon.acd.reconstruction
    :members:
    :show-inheritance:
-   :no-index:
 
 Selection
 ---------
@@ -89,7 +86,6 @@ Selection
 .. automodule:: tmom_recon.acd.selection
    :members:
    :show-inheritance:
-   :no-index:
 
 Cleaning
 --------
@@ -97,7 +93,6 @@ Cleaning
 .. automodule:: tmom_recon.acd.cleaning
    :members:
    :show-inheritance:
-   :no-index:
 
 Data Models
 -----------
@@ -105,7 +100,6 @@ Data Models
 .. automodule:: tmom_recon.acd.models
    :members:
    :show-inheritance:
-   :no-index:
 
 MAD-NG Driver
 -------------
@@ -113,4 +107,24 @@ MAD-NG Driver
 .. automodule:: tmom_recon.acd.madng_driver
    :members:
    :show-inheritance:
-   :no-index:
+
+N-BPM State Fit
+---------------
+
+.. automodule:: tmom_recon.acd.n_bpm
+   :members:
+   :show-inheritance:
+
+Marker Transport
+----------------
+
+.. automodule:: tmom_recon.acd.transport
+   :members:
+   :show-inheritance:
+
+Kick Uncertainty
+----------------
+
+.. automodule:: tmom_recon.acd.kick_uncertainty
+   :members:
+   :show-inheritance:

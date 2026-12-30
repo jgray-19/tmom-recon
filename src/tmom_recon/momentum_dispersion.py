@@ -24,7 +24,7 @@ pairs with what.
 
 The transfer matrix between the two BPMs is the full coupled :math:`4\times 4`
 one, rebuilt from the model's Mais-Ripken columns (see
-:func:`_normalising_matrices`), so ``Dx'`` and ``Dy'`` are solved together from
+:func:`normalising_matrices`), so ``Dx'`` and ``Dy'`` are solved together from
 the two measured ``Dx``/``Dy`` pairs. Per-plane :math:`2\times 2` maps drop the
 x-y transfer terms and lose about a fifth of the coupled ``Dy'`` response.
 
@@ -36,9 +36,9 @@ the residual its own dispersion needs beyond homogeneous propagation,
 
 .. math::
 
-   g = \vec D^{\\mathrm{mdl}}_{i+1} - M \vec D^{\\mathrm{mdl}}_i,
+   g = \\vec D^{\\mathrm{mdl}}_{i+1} - M \\vec D^{\\mathrm{mdl}}_i,
 
-with :math:`\vec D = (D_x, D'_x, D_y, D'_y)`, and subtracted from the
+with :math:`\\vec D = (D_x, D'_x, D_y, D'_y)`, and subtracted from the
 measurement.  Only this bend contribution is model sourced; the dispersion
 values entering the answer are measured.  Because :math:`g` absorbs everything
 between the two BPMs, the pair need not be physically adjacent -- a measurement
@@ -101,7 +101,7 @@ def _mode_vector(beta_x, alfa_x, u_x, phase_x, beta_y, alfa_y, u_y, phase_y) -> 
     return np.stack([x, px, y, py], axis=-1)
 
 
-def _normalising_matrices(model: pd.DataFrame, phase_shift: tuple[float, float]) -> np.ndarray:
+def normalising_matrices(model: pd.DataFrame, phase_shift: tuple[float, float]) -> np.ndarray:
     """MAD-NG's normalising map A at each row, shape ``(n, 4, 4)``.
 
     Mode k's eigenvector is ``A[:, 2k] + i A[:, 2k+1]``: in its own plane
@@ -141,10 +141,10 @@ def _normalising_matrices(model: pd.DataFrame, phase_shift: tuple[float, float])
 
 def _pair_transfer_matrices(model: pd.DataFrame, tunes: tuple[float, float]) -> np.ndarray:
     """Coupled transfer matrix from each row to the next, the last wrapping to the first."""
-    here = _normalising_matrices(model, (0.0, 0.0))
+    here = normalising_matrices(model, (0.0, 0.0))
     nxt = np.roll(here, -1, axis=0)
     # The first BPM one turn later: A propagates without rephasing, so mu grows by Q.
-    nxt[-1] = _normalising_matrices(model.iloc[:1], tunes)[0]
+    nxt[-1] = normalising_matrices(model.iloc[:1], tunes)[0]
     return nxt @ np.linalg.inv(here)
 
 

@@ -26,6 +26,8 @@ class SimulatedMeasurement:
     delta_p: float
     pt: float
     bpm_names: tuple[str, ...] = ()
+    #: Off-momentum closed orbit at the BPMs (``s``, ``x``, ``px``, ``y``, ``py``), by name.
+    closed_orbit: Any = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class PSBScenario:
                 delta_p=self.measurement.delta_p,
                 pt=self.measurement.pt,
                 bpm_names=self.measurement.bpm_names,
+                closed_orbit=self.measurement.closed_orbit.copy(deep=True),
             ),
             bend_strengths=dict(self.bend_strengths),
             quad_tilts=dict(self.quad_tilts),

@@ -278,6 +278,7 @@ def psb_fake_measurement_dirs(psb_model_dir, tmp_path_factory):
         acquisitions.append(
             Acquisition(
                 data=data,
+                closed_orbit=setup.measurement.closed_orbit,
                 pt=setup.measurement.pt,
                 model_dir=_psb_momentum_model_dir(
                     psb_model_dir=psb_model_dir,

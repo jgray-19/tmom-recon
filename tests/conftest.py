@@ -60,7 +60,7 @@ def seq_b1(data_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Return the session-local copy of the beam-1 sequence.
 
     ``xtrack_tools`` stores the generated Xsuite environment next to the
-    sequence. The suite deliberately runs without xdist, so one session-local cache is
+    sequence. Each xdist worker has its own session, so one session-local cache is
     both safe and reusable across all line-dependent tests.
     """
     source = data_dir / "sequences" / "lhcb1.seq"

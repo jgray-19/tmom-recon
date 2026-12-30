@@ -57,7 +57,7 @@ def load_external_strength_fixture(path: Path) -> ExternalStrengthFixture:
     if not isinstance(machine, str) or not machine:
         raise ValueError(f"{path}: machine must be a non-empty string")
     if not isinstance(metadata, dict):
-        raise ValueError(f"{path}: metadata must be an object")
+        raise TypeError(f"{path}: metadata must be an object")
     required_metadata = {
         "generated_utc",
         "generator",
@@ -78,7 +78,7 @@ def load_external_strength_fixture(path: Path) -> ExternalStrengthFixture:
         if not isinstance(name, str) or not name.endswith(SUPPORTED_STRENGTH_SUFFIXES):
             raise ValueError(f"{path}: unsupported strength key {name!r}")
         if isinstance(value, bool) or not isinstance(value, int | float):
-            raise ValueError(f"{path}: strength {name!r} is not numeric")
+            raise TypeError(f"{path}: strength {name!r} is not numeric")
         parsed[name] = float(value)
         if not math.isfinite(parsed[name]):
             raise ValueError(f"{path}: strength {name!r} is not finite")

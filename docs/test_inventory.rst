@@ -46,9 +46,7 @@ Supporting tests
 ``tests/measurements``, ``tests/momentum``, and ``tests/filtering``
   Measurement loading, optics resolution, generator, and SVD primitives.
 
-The removed n-BPM and Kalman workflows are not part of the supported public
-surface. Their test directories are excluded from collection while historical
-files are removed from the migration.
+The removed n-BPM workflows are not part of the supported public surface.
 
 Truth and optics boundaries
 ---------------------------
