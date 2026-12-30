@@ -70,14 +70,11 @@ markers = [
     "lhc: marks LHC-specific tests",
 ]
 addopts = [
-    "-p",
-    "no:xdist",
     "--log-cli-level=INFO",
     "--log-level=INFO",
     "--log-cli-format=%(levelname)s %(name)s %(message)s",
     "--strict-markers",
     "-s",
-    # "-n6",
 ]
 
 [tool.ruff]

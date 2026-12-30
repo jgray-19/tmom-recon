@@ -26,11 +26,26 @@ jobs:
             markers: >-
               not slow or
               (slow and not lhc and not psb)
+            workers: 0
 
-          # Slow LHC integration tests.
-          - shard: lhc
-            markers: >-
-              slow and lhc
+          # Slow LHC integration tests, split by file to run side by side.
+          - shard: lhc-nominal
+            markers: slow and lhc
+            paths: tests/contracts/test_lhcb1_reconstruction.py
+            workers: 2
+
+          - shard: lhc-crossing
+            markers: slow and lhc
+            paths: tests/contracts/test_lhcb1_crossing_reconstruction.py
+            workers: 2
+
+          # Every other slow LHC test, so new files are picked up.
+          - shard: lhc-other
+            markers: slow and lhc
+            paths: >-
+              --ignore=tests/contracts/test_lhcb1_reconstruction.py
+              --ignore=tests/contracts/test_lhcb1_crossing_reconstruction.py
+            workers: 2
 
           # Slow PSB integration tests.
           # Exclude LHC explicitly so a mistakenly dual-marked test
@@ -38,12 +53,14 @@ jobs:
           - shard: psb
             markers: >-
               slow and psb and not lhc
+            workers: 0
 
     permissions:
       contents: write
 
     env:
       python-version: "3.13"
+      OMP_NUM_THREADS: 2
 
     steps:
       - uses: actions/checkout@v5
@@ -63,7 +80,8 @@ jobs:
 
       - name: Run ${{ matrix.shard }} tests
         run: |
-          pytest \
+          pytest ${{ matrix.paths }} \
+            -n ${{ matrix.workers }} \
             -m "${{ matrix.markers }}" \
             --cov \
             --cov-branch \
